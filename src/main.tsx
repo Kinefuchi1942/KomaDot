@@ -11,7 +11,7 @@ function App() {
   return (
     <>
       <header>
-        <h1><img src="./icon.svg" alt="" width="32" height="32" />コマドット 試作</h1>
+        <h1><img src="./icon.svg" alt="" width="32" height="32" />コマドット</h1>
         <nav aria-label="素材">
           <button type="button" aria-pressed={material === 'walk'} onClick={() => setMaterial('walk')}>歩行キャラ</button>
           <button type="button" aria-pressed={material === 'still'} onClick={() => setMaterial('still')}>立ち絵・スチル</button>

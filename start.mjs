@@ -1,4 +1,4 @@
-// start.cmd から呼ばれる。試作を起動し、すでに起動中ならその画面を開く。
+// start.cmd から呼ばれる。コマドットを起動し、すでに起動中ならその画面を開く。
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
