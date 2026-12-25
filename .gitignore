@@ -1,5 +1,6 @@
 node_modules/
 dist/
+releases/
 .tools/
 
 # テストで作られるもの（ブラウザの状態、MZのプロジェクト、保存先）
