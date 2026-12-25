@@ -63,6 +63,8 @@ export function layoutStill(src: RgbaImage, kind: StillKind, coarseness: number)
 }
 
 export interface StillResult extends StillLayout {
+  /** 拡大前。1ドット＝1画素 */
+  dots: RgbaImage;
   image: RgbaImage;
   palette: number[];
 }
@@ -76,5 +78,5 @@ export function convertStill(src: RgbaImage, settings: StillSettings, eyes?: Rgb
     layout.dotsHeight,
     settings,
   );
-  return { ...layout, image: enlarge(frames[0], settings.coarseness), palette };
+  return { ...layout, dots: frames[0], image: enlarge(frames[0], settings.coarseness), palette };
 }

@@ -152,6 +152,15 @@ describe('目レイヤー', () => {
   });
 });
 
+it('見分けのつかない色は、よく使う色にまとめる', () => {
+  const img = fill(fill(solid(8, 8, 0x8a4b2f), 0, 0, 8, 1, 0x894b2f), 0, 1, 8, 1, 0xb46a3e);
+  const { palette, frames } = reduceFrames([{ image: img, rect: whole(img) }], 8, 8, {
+    method: 'dominant', colors: 8, dither: false, eyeCoverage: 0.25,
+  });
+  expect(palette).toEqual([0x8a4b2f, 0xb46a3e]);
+  expect(at(frames[0], 0, 0)).toBe(0x8a4b2f);
+});
+
 describe('立ち絵・スチル', () => {
   const base: StillSettings = {
     kind: 'still', coarseness: 3, colors: 64, method: 'average', dither: false, eyeCoverage: 0.25,
@@ -199,14 +208,14 @@ describe('歩行キャラ', () => {
     sideStand: 0xff00ff, sideStep1: 0x00ffff, sideStep2: 0xffffff,
   };
   /** 幅48・高さ96の体。一歩の絵は左足だけ外に出て、左右の違いが分かる */
-  function make(dx = 0): WalkImages {
+  function make(dx = 0): Required<WalkImages> {
     return Object.fromEntries(
       WALK_KEYS.map((key) => {
         const img = fill(createImage(192, 192), 72 + dx, 80, 48, 96, BODY[key]);
         if (key.includes('Step')) fill(img, 56 + dx, 160, 16, 16, BODY[key]);
         return [key, img];
       }),
-    ) as WalkImages;
+    ) as Required<WalkImages>;
   }
   const settings: WalkSettings = { coarseness: 1, center: 'pose', colors: 16, method: 'dominant', eyeCoverage: 0.25 };
 
@@ -222,21 +231,21 @@ describe('歩行キャラ', () => {
       [c.backStep, c.backStand, c.backStep],
     ]);
     // 反転で補う5コマ
-    expect(cells[0][2]).toEqual(flipHorizontal(cells[0][0]));
-    expect(cells[3][2]).toEqual(flipHorizontal(cells[3][0]));
-    for (const i of [0, 1, 2]) expect(cells[2][i]).toEqual(flipHorizontal(cells[1][i]));
+    expect(cells[0][2]).toEqual(flipHorizontal(cells[0][0]!));
+    expect(cells[3][2]).toEqual(flipHorizontal(cells[3][0]!));
+    for (const i of [0, 1, 2]) expect(cells[2][i]).toEqual(flipHorizontal(cells[1][i]!));
     expect(cells[0][2]).not.toEqual(cells[0][0]);
   });
   it('足元は全コマ下端にそろい、足を開いても体は動かない', () => {
     const { cells } = convertWalk(make(), settings);
-    for (const cell of cells.flat()) {
+    for (const cell of cells.flat() as RgbaImage[]) {
       expect(at(cell, 24, 47)).not.toBeNull();
       expect([at(cell, 11, 10), at(cell, 12, 10), at(cell, 35, 10), at(cell, 36, 10)].map((v) => v !== null)).toEqual([false, true, true, false]);
     }
   });
   it('中心の決め方：絵の中央ならずれた絵も中央に、キャンバス中央ならずれを保つ', () => {
-    expect(layoutWalk(make(10), 'pose').frontStand.x).toBe(layoutWalk(make(), 'pose').frontStand.x + 10);
-    const r = layoutWalk(make(10), 'canvas').frontStand;
+    expect(layoutWalk(make(10), 'pose').frontStand!.x).toBe(layoutWalk(make(), 'pose').frontStand!.x + 10);
+    const r = layoutWalk(make(10), 'canvas').frontStand!;
     expect(r.x + r.width / 2).toBe(96);
   });
   it('隅に消し残しがあっても、大きさも左右の位置も変わらない', () => {
@@ -248,8 +257,7 @@ describe('歩行キャラ', () => {
   });
   it('2倍では24×24ドットになる', () => {
     const { sheet } = convertWalk(make(), { ...settings, coarseness: 2 });
-    expect([sheet.width, sheet.height]).toEqual([144, 192]);
-    for (let y = 0; y < 192; y += 2) for (let x = 0; x < 144; x += 2) expect(at(sheet, x, y)).toBe(at(sheet, x + 1, y + 1));
+    expect([sheet.width, sheet.height]).toEqual([72, 96]);
   });
   it('全コマが共通パレットに収まり、半透明がない', () => {
     const images = make();
@@ -258,6 +266,15 @@ describe('歩行キャラ', () => {
     expect(palette.length).toBeLessThanOrEqual(8);
     for (const c of colorsOf(sheet)) expect(palette).toContain(c);
     expect([...alphas(sheet)].every((a) => a === 0 || a === 255)).toBe(true);
+  });
+  it('正面の2枚だけで正面の3コマがそろい、ほかは空になる', () => {
+    const { frontStand, frontStep } = make();
+    const { cells, sheet, origins } = convertWalk({ frontStand, frontStep }, settings);
+    expect(cells.map((row) => row.map((c) => c !== null))).toEqual([[true, true, true], ...Array(3).fill([false, false, false])]);
+    expect(origins[0][2]).toMatchObject({ key: 'frontStep', flip: true });
+    expect([sheet.width, sheet.height, at(sheet, 24, 48 + 40)]).toEqual([144, 192, null]);
+    expect(convertWalk({ frontStep }, settings).cells[0].map((c) => c !== null)).toEqual([true, false, true]);
+    expect(convertWalk({}, settings).palette).toEqual([]);
   });
   it('大きさ違い・全部透明はエラー', () => {
     expect(() => convertWalk({ ...make(), backStep: solid(10, 10, 0) }, settings)).toThrow('そろえて');

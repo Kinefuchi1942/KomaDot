@@ -1,40 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Rect, RgbaImage } from '../core/image';
-import { messageOf, readPng, toCanvas } from './io';
-
-interface PictureProps {
-  image: RgbaImage;
-  label: string;
-  /** 表示する範囲と、描き直す大きさ。省略時は画像全体を等倍で描く */
-  view?: { rect: Rect; width: number; height: number };
-  zoom?: number;
-}
-
-/** 画像を表示する。zoom=1 で画像の1画素が画面の1画素になるよう、Windowsの拡大率を打ち消す。 */
-export function Picture({ image, label, view, zoom = 1 }: PictureProps) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const source = useMemo(() => toCanvas(image), [image]);
-  const width = view?.width ?? image.width;
-  const height = view?.height ?? image.height;
-  useEffect(() => {
-    const ctx = ref.current!.getContext('2d')!;
-    ctx.clearRect(0, 0, width, height);
-    ctx.imageSmoothingQuality = 'high';
-    const r = view?.rect ?? { x: 0, y: 0, width, height };
-    ctx.drawImage(source, r.x, r.y, r.width, r.height, 0, 0, width, height);
-  }, [source, view, width, height]);
-  const ratio = window.devicePixelRatio || 1;
-  return (
-    <canvas
-      ref={ref}
-      role="img"
-      aria-label={label}
-      width={width}
-      height={height}
-      style={{ width: (width * zoom) / ratio, height: (height * zoom) / ratio }}
-    />
-  );
-}
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { encodeAco, toHex } from '../core/aco';
+import type { RgbaImage } from '../core/image';
+import { addToHistogram, type Histogram } from '../core/palette';
+import { messageOf, readPng, saveBlob, toCanvas } from './io';
 
 interface SlotProps {
   label: string;
@@ -137,7 +105,7 @@ interface EyeProps {
 export function EyeControls({ use, coverage, onUse, onCoverage }: EyeProps) {
   return (
     <fieldset>
-      <legend>目レイヤー（検証）</legend>
+      <legend>目レイヤー</legend>
       <Check label="目を優先して残す" checked={use} onChange={onUse} />
       <label className="range">
         残す条件：1ドットの{Math.round(coverage * 100)}%以上
@@ -156,14 +124,50 @@ export function EyeControls({ use, coverage, onUse, onCoverage }: EyeProps) {
   );
 }
 
-export function Palette({ colors }: { colors: readonly number[] }) {
+interface PaletteProps {
+  /** 使用量を数える絵 */
+  images: readonly RgbaImage[];
+  fileName: string;
+  onError: (message: string) => void;
+}
+
+/** 見本で使っている色を多い順に並べ、保存とコピーのボタンを付ける */
+export function PalettePanel({ images, fileName, onError }: PaletteProps) {
+  const [copied, setCopied] = useState(false);
+  const colors = useMemo(() => {
+    const hist: Histogram = new Map();
+    for (const img of images) addToHistogram(hist, img);
+    const total = [...hist.values()].reduce((sum, n) => sum + n, 0);
+    return [...hist].sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ color, percent: (n / total) * 100 }));
+  }, [images]);
+  const list = colors.map((c) => c.color);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(list.map(toHex).join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      onError('色コードをコピーできませんでした。ブラウザの設定でクリップボードが禁止されていないか確かめてください。');
+    }
+  };
   return (
-    <div className="palette" aria-label={`使用色 ${colors.length}色`}>
-      <span>{colors.length}色</span>
-      {colors.map((c) => {
-        const hex = `#${c.toString(16).padStart(6, '0')}`;
-        return <i key={c} style={{ background: hex }} title={hex} />;
-      })}
+    <div>
+      <h2>使っている色　{colors.length}色</h2>
+      <ul className="palette">
+        {colors.map(({ color, percent }) => (
+          <li key={color}>
+            <i style={{ background: toHex(color) }} />
+            <code>{toHex(color)}</code>
+            <span>{percent < 1 ? '1%未満' : `${Math.round(percent)}%`}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="stack">
+        <button type="button" onClick={() => saveBlob(new Blob([encodeAco(list)]), fileName)}>
+          パレットを保存（.aco）
+        </button>
+        <button type="button" onClick={() => void copy()}>{copied ? 'コピーしました' : '色コードをコピー'}</button>
+      </div>
     </div>
   );
 }

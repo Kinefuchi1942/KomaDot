@@ -1,3 +1,4 @@
+import { labDistanceSq, rgbToOklab } from './color';
 import { downscale, type DownscaleMethod } from './downscale';
 import type { Rect, RgbaImage } from './image';
 import { addToHistogram, applyPalette, extractPalette, type Histogram } from './palette';
@@ -7,6 +8,22 @@ export const BODY_COVERAGE = 0.5;
 
 /** 目レイヤーに割り当てる最大色数 */
 export const MAX_EYE_COLORS = 4;
+
+/** OKLabでの距離がこれより近い色は、見分けがつかないとみなす */
+const SAME_COLOR = 0.01;
+
+/**
+ * 見分けのつかない色を、よく使う色のほうへまとめる。
+ * 元の絵の輪郭のにじみなどで、ほぼ同じ色が何色もパレットに並ぶのを防ぐ。
+ */
+function mergeSimilar(palette: readonly number[], hist: Histogram): number[] {
+  const kept: number[] = [];
+  for (const color of [...palette].sort((a, b) => (hist.get(b) ?? 0) - (hist.get(a) ?? 0))) {
+    const lab = rgbToOklab(color);
+    if (kept.every((k) => labDistanceSq(rgbToOklab(k), lab) >= SAME_COLOR ** 2)) kept.push(color);
+  }
+  return kept;
+}
 
 export interface SourceFrame {
   image: RgbaImage;
@@ -62,8 +79,11 @@ export function reduceFrames(
     return { dots, eyeMask };
   });
 
-  const eyePalette = extractPalette(eyeColors, Math.min(MAX_EYE_COLORS, Math.floor(colors / 4)));
-  const bodyPalette = extractPalette(bodyColors, colors - eyePalette.length);
+  const eyePalette = mergeSimilar(
+    extractPalette(eyeColors, Math.min(MAX_EYE_COLORS, Math.floor(colors / 4))),
+    eyeColors,
+  );
+  const bodyPalette = mergeSimilar(extractPalette(bodyColors, colors - eyePalette.length), bodyColors);
   const palette = [...new Set([...eyePalette, ...bodyPalette])];
   return {
     frames: layers.map(({ dots, eyeMask }) => applyPalette(dots, palette, dither, eyeMask)),

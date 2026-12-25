@@ -1,9 +1,10 @@
 import { reduceFrames, type ReduceSettings } from './convert';
-import { blit, createImage, enlarge, flipHorizontal, mainBounds, type Rect, type RgbaImage } from './image';
+import { flipHorizontal, mainBounds, type Rect, type RgbaImage } from './image';
+import { composeSheet, type CellGrid } from './sheet';
 
 export const CELL_SIZE = 48;
 
-/** 描いてもらう7枚。横向きは左向き。 */
+/** 元の絵の種類。横向きは左向き。そろっていなくてもよい。 */
 export const WALK_KEYS = [
   'frontStand',
   'frontStep',
@@ -47,7 +48,7 @@ export interface WalkSettings extends Omit<ReduceSettings, 'dither'> {
   center: CenterMode;
 }
 
-export type WalkImages = Record<WalkKey, RgbaImage>;
+export type WalkImages = Partial<Record<WalkKey, RgbaImage>>;
 
 /** 設定を変えるたびに同じ絵を調べ直さないための控え */
 const boundsCache = new WeakMap<RgbaImage, Rect | null>();
@@ -59,34 +60,39 @@ function cachedBounds(img: RgbaImage): Rect | null {
 }
 
 /**
- * 各絵から切り出す正方形の範囲を決める。
- * 大きさは全コマ共通。位置は向きごとに立ちポーズの中心と足元で決め、同じ向きのコマ同士のずれは保つ。
+ * 各絵から切り出す正方形の範囲を決める。ある絵だけを対象にする。
+ * 大きさは全コマ共通。位置は向きごとに立ちポーズ（なければ最初の絵）の中心と足元で決め、同じ向きのコマ同士のずれは保つ。
  */
-export function layoutWalk(images: WalkImages, center: CenterMode): Record<WalkKey, Rect> {
-  const { width, height } = images.frontStand;
-  const bounds = {} as Record<WalkKey, Rect>;
+export function layoutWalk(images: WalkImages, center: CenterMode): Partial<Record<WalkKey, Rect>> {
+  let canvas: RgbaImage | undefined;
+  const bounds: Partial<Record<WalkKey, Rect>> = {};
   for (const key of WALK_KEYS) {
     const img = images[key];
-    if (img.width !== width || img.height !== height) {
+    if (!img) continue;
+    canvas ??= img;
+    if (img.width !== canvas.width || img.height !== canvas.height) {
       throw new Error(
-        `7枚のキャンバスの大きさをそろえてください（${width}×${height} と ${img.width}×${img.height} が混ざっています）。`,
+        `元の絵のキャンバスの大きさをそろえてください（${canvas.width}×${canvas.height} と ${img.width}×${img.height} が混ざっています）。`,
       );
     }
     const b = cachedBounds(img);
     if (!b) throw new Error('全体が透明の画像が含まれています。');
     bounds[key] = b;
   }
+  if (!canvas) return {};
 
-  const anchors = {} as Record<WalkKey, { x: number; foot: number }>;
+  const anchors: Partial<Record<WalkKey, { x: number; foot: number }>> = {};
   let half = 0;
   let above = 0;
   let below = 0;
   for (const keys of DIRECTIONS) {
-    const stand = bounds[keys[0]];
-    const x = center === 'canvas' ? width / 2 : stand.x + stand.width / 2;
-    const foot = stand.y + stand.height;
-    for (const key of keys) {
-      const b = bounds[key];
+    const present = keys.filter((key) => bounds[key]);
+    if (present.length === 0) continue;
+    const base = bounds[present[0]]!;
+    const x = center === 'canvas' ? canvas.width / 2 : base.x + base.width / 2;
+    const foot = base.y + base.height;
+    for (const key of present) {
+      const b = bounds[key]!;
       anchors[key] = { x, foot };
       half = Math.max(half, x - b.x, b.x + b.width - x);
       above = Math.max(above, foot - b.y);
@@ -95,19 +101,27 @@ export function layoutWalk(images: WalkImages, center: CenterMode): Record<WalkK
   }
 
   const size = Math.max(above + below, half * 2);
-  const rects = {} as Record<WalkKey, Rect>;
+  const rects: Partial<Record<WalkKey, Rect>> = {};
   for (const key of WALK_KEYS) {
-    const { x, foot } = anchors[key];
-    rects[key] = { x: x - size / 2, y: foot + below - size, width: size, height: size };
+    const anchor = anchors[key];
+    if (anchor) rects[key] = { x: anchor.x - size / 2, y: anchor.foot + below - size, width: size, height: size };
   }
   return rects;
 }
 
+/** 見本のコマが、元の絵のどこから作られたか */
+export interface CellOrigin extends CellSource {
+  rect: Rect;
+}
+
 export interface WalkResult {
-  /** 144×192。「$」付きファイルの中身 */
+  /** 1コマの一辺のドット数（48か24） */
+  dotSize: number;
+  /** 拡大前のシート。1ドット＝1画素 */
   sheet: RgbaImage;
-  /** cells[行][列]。各48×48 */
-  cells: RgbaImage[][];
+  /** cells[行][列]。拡大前の1コマ。元の絵がなければ null */
+  cells: CellGrid;
+  origins: (CellOrigin | null)[][];
   palette: number[];
 }
 
@@ -117,22 +131,25 @@ export function convertWalk(
   eyes: Partial<Record<WalkKey, RgbaImage>> = {},
 ): WalkResult {
   const rects = layoutWalk(images, settings.center);
-  const dots = CELL_SIZE / settings.coarseness;
+  const keys = WALK_KEYS.filter((key) => rects[key]);
+  const dotSize = CELL_SIZE / settings.coarseness;
   const { frames, palette } = reduceFrames(
-    WALK_KEYS.map((key) => ({ image: images[key], eyes: eyes[key], rect: rects[key] })),
-    dots,
-    dots,
+    keys.map((key) => ({ image: images[key]!, eyes: eyes[key], rect: rects[key]! })),
+    dotSize,
+    dotSize,
     { ...settings, dither: false },
   );
   const cells = WALK_LAYOUT.map((row) =>
     row.map(({ key, flip }) => {
-      const cell = enlarge(frames[WALK_KEYS.indexOf(key)], settings.coarseness);
-      return flip ? flipHorizontal(cell) : cell;
+      const frame = frames[keys.indexOf(key)];
+      if (!frame) return null;
+      return flip ? flipHorizontal(frame) : frame;
     }),
   );
-  const sheet = createImage(CELL_SIZE * 3, CELL_SIZE * 4);
-  cells.forEach((row, y) => row.forEach((cell, x) => blit(sheet, cell, x * CELL_SIZE, y * CELL_SIZE)));
-  return { sheet, cells, palette };
+  const origins = WALK_LAYOUT.map((row) =>
+    row.map((source) => (rects[source.key] ? { ...source, rect: rects[source.key]! } : null)),
+  );
+  return { dotSize, sheet: composeSheet(cells, dotSize), cells, origins, palette };
 }
 
 /** 「$」を1つだけ先頭に付け、ファイル名に使えない文字を除く。 */

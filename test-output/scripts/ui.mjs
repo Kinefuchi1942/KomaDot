@@ -1,134 +1,139 @@
+// 画面テスト。起動中の http://localhost:5173/ をChromeで操作する： node test-output/scripts/ui.mjs [chrome|edge]
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { launch, ROOT, sleep } from './cdp.mjs';
-import { decode } from './png.mjs';
+import { decode, encode } from './png.mjs';
+
 const name = process.argv[2] ?? 'chrome', b = await launch(name, name === 'edge' ? 9334 : 9333), I = `${ROOT}/input/`;
-const res = [], log = (id, ok, note) => { res.push({ id, ok, note }); console.log(ok === null ? '記録' : ok ? '合格' : '不合格', id, typeof note === 'string' ? note : JSON.stringify(note)); };
+const res = [];
+const log = (id, ok, note = '') => { res.push({ id, ok, note }); console.log(ok ? '合格' : '不合格', id, typeof note === 'string' ? note : JSON.stringify(note)); };
 const guard = async (id, f) => { try { await f(); } catch (e) { log(id, false, '実行エラー ' + e.message); } };
-const KEYS = ['frontStand', 'frontStep', 'backStand', 'backStep', 'sideStand', 'sideStep1', 'sideStep2'];
 const L = { frontStand: '正面・立ち', frontStep: '正面・一歩', backStand: '背面・立ち', backStep: '背面・一歩', sideStand: '左向き・立ち', sideStep1: '左向き・一歩1', sideStep2: '左向き・一歩2' };
-const EYE = '目だけのレイヤー（任意・元絵と同じ大きさ）';
-const HELP = `window.vis=(s)=>[...document.querySelectorAll(s)].filter(e=>e.getClientRects().length);
-window.cv=(l)=>vis('canvas').find(c=>c.getAttribute('aria-label')===l);
-window.px=(c)=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=2166136261;for(const v of d){h=Math.imul(h^v,16777619)}return c.width+'x'+c.height+':'+(h>>>0)};
-window.alertText=()=>vis('[role=alert]').map(e=>e.textContent).join('/');
-window.st=await import('/src/core/still.ts');window.wk=await import('/src/core/walk.ts');window.io=await import('/src/ui/io.ts');`;
-const open = async () => { await b.goto('http://localhost:5173/'); await b.run(HELP); };
-const caption = () => b.run(`return vis('figcaption').at(-1)?.textContent`);
-const alertText = () => b.run('return alertText()');
-const loadWalk = async (dir, eyes) => { for (const k of KEYS) { await b.pick(L[k], `${I}${dir}/${k}.png`); if (eyes && !k.startsWith('back')) await b.pick(`目（${L[k]}）`, `${I}walk/${k}-eyes.png`); } };
-const save = async (typed) => {
-  if (typed !== undefined) { await b.run(`const i=vis('form input')[0];i.focus();i.select()`); if (typed) await b.send('Input.insertText', { text: typed }); else for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 }); await b.settle(); }
-  const t0 = Date.now() - 5; await b.clickEl(`vis('.primary')[0]`);
-  for (let i = 0; i < 40; i++) { await sleep(150); const f = fs.readdirSync(b.downloads).find((x) => !/crdownload|\.tmp$/.test(x) && fs.statSync(`${b.downloads}/${x}`).mtimeMs >= t0); if (f) { await sleep(100); return f; } } return null;
+const OWN = '自分のドットを読み込む';
+const tmp = `${b.downloads}/own`; fs.mkdirSync(tmp, { recursive: true });
+
+await b.goto('http://localhost:5173/');
+await b.run(`window.vis=(s)=>[...document.querySelectorAll(s)].filter(e=>e.getClientRects().length);window.wk=await import('/src/core/walk.ts');window.io=await import('/src/ui/io.ts')`);
+const count = (s) => b.run(`return vis(${JSON.stringify(s)}).length`);
+const texts = (s) => b.run(`return vis(${JSON.stringify(s)}).map(e=>e.textContent.trim())`);
+const has = (label) => b.run(`return vis('canvas').some(c=>c.getAttribute('aria-label')===${JSON.stringify(label)})`);
+const same = (x, y) => x.width === y.width && x.height === y.height && Buffer.compare(Buffer.from(x.data), Buffer.from(y.data)) === 0;
+const pixels = (img) => ({ width: img.width, height: img.height, data: img.data });
+/** 押して保存されたファイルの場所を返す */
+const save = async (text) => {
+  const before = new Map(fs.readdirSync(b.downloads).map((f) => [f, fs.statSync(`${b.downloads}/${f}`).mtimeMs]));
+  await b.click(text);
+  for (let i = 0; i < 40; i++) {
+    await sleep(150);
+    const f = fs.readdirSync(b.downloads).find((x) => x !== 'own' && !/crdownload|\.tmp$/.test(x) && before.get(x) !== fs.statSync(`${b.downloads}/${x}`).mtimeMs);
+    if (f) { await sleep(150); return `${b.downloads}/${f}`; }
+  }
+  throw new Error('保存されない：' + text);
 };
-await open(); { await b.click('歩行キャラ'); log('3-5 初期設定', await b.run(`return vis('button[aria-pressed=true]').some(x=>x.textContent==='キャンバスの中央')`), '初期設定はキャンバスの中央'); await b.click('立ち絵・スチル'); } console.log(b.version, 'devicePixelRatio', await b.run('return devicePixelRatio'));
+const pickMany = async (label, files) => {
+  const o = await b.send('Runtime.evaluate', { expression: `vis('input[type=file]').find(i=>i.getAttribute('aria-label')===${JSON.stringify(label)})` });
+  await b.send('DOM.setFileInputFiles', { files: files.map((f) => f.replaceAll('/', '\\')), objectId: o.result.objectId });
+  await sleep(300); await b.settle();
+};
+const cut = (sheet, r, c, n = 48) => { const out = { width: n, height: n, data: new Uint8ClampedArray(n * n * 4) }; for (let y = 0; y < n; y++) out.data.set(sheet.data.subarray(((r * n + y) * sheet.width + c * n) * 4, ((r * n + y) * sheet.width + c * n + n) * 4), y * n * 4); return out; };
+const loadDir = async (dir, keys) => { for (const k of keys) { await b.click(k.startsWith('front') ? '正面' : k.startsWith('side') ? '横' : '背面', '向き'); await b.pick(L[k], `${I}${dir}/${k}.png`); } };
+const expected = (dir, keys, s) => b.run(`const im={};for(const k of ${JSON.stringify(keys)}) im[k]=await io.readPng(new File([await (await fetch('/test-output/input/${dir}/'+k+'.png')).blob()],k,{type:'image/png'}));
+  const r=wk.convertWalk(im,${JSON.stringify({ coarseness: 1, colors: 16, method: 'dominant', center: 'canvas', eyeCoverage: 0.25, ...s })}).sheet;return {width:r.width,height:r.height,data:[...r.data]}`);
 
-// 期待値を、同じPNGと設定から変換関数で直接求めて画面と比べる
-const expectStill = (img, eyes, s) => b.run(`const f=async n=>io.readPng(new File([await (await fetch('/test-output/input/'+n)).blob()],n,{type:'image/png'}));
-  const r=st.convertStill(await f(${JSON.stringify(img)}),${JSON.stringify(s)},${eyes ? `await f(${JSON.stringify(eyes)})` : 'undefined'}); return px(io.toCanvas(r.image));`);
-const shown = () => b.run(`return px(cv('変換結果'))`);
-const S0 = { kind: 'portrait', coarseness: 3, colors: 32, method: 'dominant', dither: false, eyeCoverage: 0.25 };
-
-await guard('2-1', async () => { await b.pick('元絵', I + 'portrait.png'); await b.shot(`${name}-2-1.png`); log('2-1', (await shown()) === (await expectStill('portrait.png', null, S0)), await caption()); });
-await guard('4-1 立ち絵', async () => { await b.pick(EYE, I + 'portrait-eyes.png'); log('4-1 立ち絵', (await shown()) === (await expectStill('portrait.png', 'portrait-eyes.png', S0)), '目レイヤーありの結果が計算と一致'); });
-if (name === 'chrome') {
-  await guard('4-4', async () => { await b.pick('元絵', I + 'soft.png'); const slot = await b.run(`return vis('.slot.small img').length`); log('4-4', slot === 0 && (await shown()) === (await expectStill('soft.png', null, S0)), `差し替え後の目レイヤー ${slot}件`); });
-  await guard('2-2', async () => { await b.drop('元絵', I + 'portrait.png'); log('2-2', (await shown()) === (await expectStill('portrait.png', null, S0)), 'ドロップでも2-1と同じ結果（ブラウザへのドロップ操作を再現）'); });
-  await guard('2-4', async () => {
-    let s = { ...S0 }; const bad = []; let n = 0;
-    const step = async (t, g, p) => { await b.click(t, g); s = { ...s, ...p }; n++; const on = await b.run(`return vis('button[aria-pressed=true]').map(x=>x.textContent).includes(${JSON.stringify(t)})`); if (!on || (await shown()) !== (await expectStill('portrait.png', null, s))) bad.push(t); };
-    for (const c of [2, 4, 3]) await step(`${c}倍`, '粗さ', { coarseness: c });
-    for (const c of [8, 16, 24, 48, 64, 96, 128, 32]) await step(String(c), '色数', { colors: c });
-    await step('平均色', '縮小方法', { method: 'average' }); await step('最も多い色', '縮小方法', { method: 'dominant' });
-    for (const d of [true, false]) { await b.clickEl(`vis('label.check input')[0]`); s.dither = d; n++; if ((await shown()) !== (await expectStill('portrait.png', null, s))) bad.push('ディザ' + d); }
-    await step('スチル（816×624）', '種類', { kind: 'still', colors: 64 }); await step('立ち絵（透過）', '種類', { kind: 'portrait', colors: 32 });
-    log('2-4', bad.length === 0, `${n}操作 不一致: ${bad.join('、') || 'なし'}`);
-  });
-  await guard('2-5', async () => {
-    await b.click('スチル（816×624）', '種類'); await b.pick('元絵', I + 'still.png'); await b.click('重ねる', '見比べ方');
-    const r = await b.run(`return ['元絵','変換結果'].map(l=>{const r=cv(l).getBoundingClientRect();return [r.x,r.y,r.width,r.height]})`);
-    const clip = []; for (const [key, v] of [['Home', 0], ['End', 100]]) { await b.run(`vis('.overlay input')[0].focus()`); for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Home' ? 36 : 35 }); await b.settle(); clip.push(await b.run(`return vis('.overlay .checker>div').map(e=>e.style.clipPath)`)); await b.shot(`2-5-${v}.png`); }
-    log('2-5', JSON.stringify(r[0]) === JSON.stringify(r[1]), { 位置: r, clip });
-  });
-  await guard('2-6', async () => {
-    await b.click('並べる', '見比べ方'); await b.click('立ち絵（透過）', '種類'); await b.pick('元絵', I + 'portrait.png');
-    const m = await b.run(`const c=cv('変換結果');c.scrollIntoView({block:'nearest'});const r=c.getBoundingClientRect();const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return {x:r.x,y:r.y,w:r.width,h:r.height,cw:c.width,ch:c.height,dpr:devicePixelRatio,data:[...d]}`);
-    const s = decode(await b.shot('2-6.png')), ox = Math.round(m.x * m.dpr), oy = Math.round(m.y * m.dpr); let tot = 0, best = 0;
-    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) { let same = 0; tot = 0; for (let y = 2; y < m.ch - 2; y += 3) for (let x = 2; x < m.cw - 2; x++) { const i = (y * m.cw + x) * 4, j = ((oy + dy + y) * s.width + ox + dx + x) * 4; if (!m.data[i + 3] || oy + dy + y >= s.height) continue; tot++; if ([0, 1, 2].every((k) => Math.abs(m.data[i + k] - s.data[j + k]) < 6)) same++; } best = Math.max(best, same / tot); }
-    log('2-6', Math.abs(m.w * m.dpr - m.cw) < 0.5 && best > 0.99, `拡大率${m.dpr * 100}% 画面上 ${(m.w * m.dpr).toFixed(1)}px / 画像 ${m.cw}px、画面と画像の画素一致 ${(best * 100).toFixed(1)}%`);
-  });
-  await guard('5-1', async () => {
-    const t0 = Date.now(); await b.pick('元絵', I + 'large.png'); const load = Date.now() - t0;
-    const times = {}; for (const [t, g] of [['4倍', '粗さ'], ['16', '色数'], ['平均色', '縮小方法'], ['2倍', '粗さ'], ['128', '色数']]) {
-      times[t] = await b.run(`const c0=px(cv('変換結果'));const e=[...document.querySelectorAll('button')].find(b=>b.getClientRects().length&&b.textContent.trim()===${JSON.stringify(t)}&&b.closest('fieldset')?.textContent.startsWith(${JSON.stringify(g)}));const t=performance.now();e.click();for(;;){await new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));if(px(cv('変換結果'))!==c0||performance.now()-t>20000)return Math.round(performance.now()-t)}`);
-    }
-    log('5-1', Math.max(...Object.values(times)) <= 3000, `読み込み ${load}ms、設定変更ごとの待ち時間 ${JSON.stringify(times)}ms、${await caption()}`);
-    await open();
-  });
-  await guard('5-4', async () => {
-    const h = {}; for (const f of ['flat', 'flat-indexed', 'flat-16bit']) { await b.pick('元絵', `${I}${f}.png`); h[f] = await shown(); }
-    await b.pick('元絵', I + 'soft.png'); const a = await b.run(`const c=cv('変換結果'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return [...new Set(d.filter((_,i)=>i%4===3))]`);
-    log('5-4', h.flat === h['flat-indexed'] && h.flat === h['flat-16bit'] && a.every((v) => v === 0 || v === 255), { h, 半透明の絵の不透明度: a });
-  });
-  await guard('5-5', async () => {
-    const m = {}; await b.pick('元絵', I + 'portrait.png'); const ok = await shown();
-    for (const f of ['still-jpeg.jpg', 'broken.png', 'empty.png']) { await b.pick('元絵', I + f); m[f] = await alertText(); }
-    await b.shot('5-5.png'); await b.pick('元絵', I + 'portrait.png'); log('5-5', Object.values(m).every((x) => /[ぁ-ん]/.test(x)) && !(await alertText()) && (await shown()) === ok, m);
-  });
-  await guard('5-6 目', async () => { await b.pick(EYE, I + 'flat.png'); const t = await alertText(); await b.pick('元絵', I + 'portrait.png'); log('5-6 目レイヤー', /大きさ/.test(t) && !(await alertText()), t); });
-  await guard('5-7', async () => { await b.click('スチル（816×624）', '種類'); await b.pick('元絵', I + 'still-small.png'); log('5-7 小さいスチル', !(await alertText()), `${await caption()} 注意: ${await b.run(`return vis('.note').map(x=>x.textContent).join()`)}`); });
-}
-// 歩行キャラ
-await b.click('歩行キャラ');
-await guard('3-1', async () => {
-  const seen = []; for (const k of KEYS) { await b.pick(L[k], `${I}walk/${k}.png`); seen.push(await b.run(`return vis('.empty').map(e=>e.textContent.split('枚')[0]).join()||'完成'`)); }
-  log('3-1', seen.join() === 'あと6,あと5,あと4,あと3,あと2,あと1,完成' && !(await alertText()), seen.join('→'));
-  await b.run(`window.off=px(cv('出力シート'));window.offA=cv('出力シート').getContext('2d').getImageData(0,0,144,192).data`);
-  for (const k of KEYS) if (!k.startsWith('back')) await b.pick(`目（${L[k]}）`, `${I}walk/${k}-eyes.png`);
+let sheet;
+await guard('A1 正面2枚だけで動く', async () => {
+  await loadDir('walk', ['frontStand', 'frontStep']);
+  const labels = await texts('.frames button[aria-pressed]');
+  await b.shot(`${name}-A1.png`);
+  const got = pixels(decode(await save('シートの下敷きを保存')));
+  log('A1 正面2枚だけで動く', labels.length === 3 && !labels.some((t) => t.includes('まだ')) && (await has('動き')) && same(got, await expected('walk', ['frontStand', 'frontStep'], {})), labels);
+  await b.click('背面', '向き'); log('A1b 絵のない向きは案内を出す', (await texts('p.empty')).some((t) => t.includes('この向きの絵')));
 });
-const expectWalk = `const f=async n=>io.readPng(new File([await (await fetch('/test-output/input/walk/'+n+'.png')).blob()],n,{type:'image/png'}));const im={},ey={};for(const k of wk.WALK_KEYS){im[k]=await f(k);if(!k.startsWith('back'))ey[k]=await f(k+'-eyes')}const R=wk.convertWalk(im,{coarseness:1,colors:16,method:'dominant',center:'canvas',eyeCoverage:.25},ey);`;
-let saved;
-await guard('3-3', async () => {
-  const f = await save('Hero'); saved = decode(`${b.downloads}/${f}`); fs.copyFileSync(`${b.downloads}/${f}`, `${ROOT}/result/${name}-Hero-sheet.png`);
-  const c = await b.run(`return [...cv('出力シート').getContext('2d').getImageData(0,0,144,192).data]`); let diff = 0; for (let i = 0; i < c.length; i++) if (c[i] !== saved.data[i]) diff++;
-  log('3-3', f === '$Hero.png' && saved.width === 144 && saved.height === 192 && diff === 0, `${f} ${saved.width}×${saved.height} 画面との違い ${diff}`);
+await guard('A2 7枚の下敷きシート', async () => {
+  await loadDir('walk', Object.keys(L)); await b.click('正面', '向き');
+  const file = await save('シートの下敷きを保存'); sheet = pixels(decode(file));
+  log('A2 7枚の下敷きシート', sheet.width === 144 && sheet.height === 192 && same(sheet, await expected('walk', Object.keys(L), {})), file.split('/').at(-1));
+  const one = await save('このコマの下敷きを保存'); log('A2b 1コマの下敷き', same(pixels(decode(one)), cut(sheet, 0, 1)), one.split('/').at(-1));
 });
-await guard('3-4', async () => {
-  const cells = await b.run(expectWalk + `return R.cells.flat().map(c=>[...c.data])`); const cw = saved.width / 3, ch = saved.height / 4; let diff = 0;
-  cells.forEach((c, n) => { for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) for (let k = 0; k < 4; k++) if (c[(y * cw + x) * 4 + k] !== saved.data[((Math.floor(n / 3) * ch + y) * saved.width + (n % 3) * cw + x) * 4 + k]) diff++; });
-  log('3-4', diff === 0, `保存ファイルを${cw}×${ch}で12分割し、下・左・右・上の各コマと比較。違い ${diff}`);
+await guard('A3 パレットとGIF', async () => {
+  const aco = fs.readFileSync(await save('パレットを保存（.aco）')), n = aco.readUInt16BE(2), used = new Set();
+  for (let i = 0; i < sheet.data.length; i += 4) if (sheet.data[i + 3]) used.add([sheet.data[i], sheet.data[i + 1], sheet.data[i + 2]].join());
+  const listed = new Set(Array.from({ length: n }, (_, i) => [6, 8, 10].map((k) => aco[4 + i * 10 + k - 4]).join()));
+  log('A3 acoの色がシートの色と一致', n === used.size && [...used].every((c) => listed.has(c)), `${n}色`);
+  const gif = fs.readFileSync(await save('動きをGIFで保存')).toString('base64');
+  const r = await b.run(`const d=new ImageDecoder({type:'image/gif',data:Uint8Array.from(atob('${gif}'),c=>c.charCodeAt(0))});await d.tracks.ready;await d.completed;const o=[];for(let i=0;i<d.tracks.selectedTrack.frameCount;i++){const {image}=await d.decode({frameIndex:i});const c=new OffscreenCanvas(48,48),x=c.getContext('2d');x.imageSmoothingEnabled=false;x.drawImage(image,0,0,48,48);o.push({ms:image.duration/1000,w:image.displayWidth,data:[...x.getImageData(0,0,48,48).data]})}return {loop:d.tracks.selectedTrack.repetitionCount,o}`);
+  const ok = r.o.length === 4 && [0, 1, 2, 1].every((c, i) => same({ width: 48, height: 48, data: r.o[i].data }, cut(sheet, 0, c)));
+  log('A3b GIFがブラウザで再生でき、コマの順と画素が一致', ok && r.o.every((f) => f.ms === 250 && f.w === 384), { コマ: r.o.length, 繰り返し: r.loop === null || r.loop > 1e6 ? '無限' : r.loop });
 });
-if (name === 'chrome') {
-  await guard('3-2', async () => {
-    await b.shot('3-2.png');
-    const r = await b.run(expectWalk + `const ids=R.cells.map(r=>r.map(c=>px(io.toCanvas(c))));const n=['下','左','右','上'];const ev=[];let last='';const t0=performance.now();while(performance.now()-t0<3200){const k=n.map((d,i)=>ids[i].indexOf(px(cv(d+'向きの歩行')))).join('');if(k!==last){ev.push([k,Math.round(performance.now()-t0)]);last=k}await new Promise(r=>setTimeout(r,8))}return ev;`);
-    const seq = r.map((x) => x[0]).slice(1, -1), gaps = r.slice(2).map((x, i) => x[1] - r[i + 1][1]);
-    const ok = seq.every((k, i) => new Set(k).size === 1 && (i === 0 || (k[0] === '1') !== (seq[i - 1][0] === '1')) && (i < 2 || k[0] === '1' || k !== seq[i - 2]));
-    log('3-2', ok, `列の順 ${seq.map((k) => +k[0] + 1).join('→')}、間隔 ${Math.min(...gaps)}〜${Math.max(...gaps)}ms、4方向が同じ拍`);
-  });
-  await guard('3-6', async () => { const o = {}; for (const t of ['勇者アリス', '', 'a/b:c*?"<>|d', '$$Hero2.png']) o[t || '(空欄)'] = await save(t); log('3-6', Object.values(o).every((f) => f && /^\$[^$].*\.png$/.test(f)), o); });
-  await guard('4-1', async () => {
-    await b.shot('4-1-on.png');
-    const r = await b.run(`const g=()=>cv('出力シート').getContext('2d').getImageData(0,0,144,192).data;const on=g();let shape=0,col=0,box=[48,48,0,0];for(let y=0;y<48;y++)for(let x=48;x<96;x++){const i=(y*144+x)*4;if(on[i+3]!==offA[i+3])shape++;if([0,1,2].some(k=>on[i+k]!==offA[i+k])){col++;}}let big=0;for(let y=0;y<48;y++)for(let x=48;x<96;x++){const i=(y*144+x)*4;if(Math.max(...[0,1,2].map(k=>Math.abs(on[i+k]-offA[i+k])))>40){big++;box=[Math.min(box[0],x-48),Math.min(box[1],y),Math.max(box[2],x-48),Math.max(box[3],y)]}}return {形の違い:shape,色が変わったドット:col,大きく変わったドット:big,その範囲:box}`);
-    await b.clickEl(`vis('label.check input').at(-1)`); const back = await b.run(`return px(cv('出力シート'))===off`); await b.shot('4-1-off.png'); await b.clickEl(`vis('label.check input').at(-1)`);
-    log('4-1 歩行', r.形の違い === 0 && back && r.大きく変わったドット > 0, { ...r, オフで元に戻る: back });
-  });
-  await guard('4-3', async () => {
-    const u = await b.run(expectWalk + `const cs=[null,.15,.25,.35,.45],z=6,W=150;const c=document.createElement('canvas');c.width=W*2*5+20;c.height=2*(48*z/2+190)+20;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingEnabled=false;x.fillStyle='#222';x.font='18px sans-serif';[1,2].forEach((q,row)=>cs.forEach((v,i)=>{const r=wk.convertWalk(im,{coarseness:q,colors:16,method:'dominant',center:'canvas',eyeCoverage:v??.25},v?ey:{});const Y=10+row*(c.height/2),X=10+i*W*2;x.fillStyle='#222';x.fillText((q===1?'等倍 ':'2倍 ')+(v?'目 '+v*100+'%':'目レイヤーなし'),X+8,Y+20);x.fillStyle='#6f9a5b';x.fillRect(X,Y+30,W*2-10,290);x.drawImage(io.toCanvas(r.cells[0][1]),X+1,Y+32,288,288)}));return c.toDataURL()`);
-    fs.writeFileSync(`${ROOT}/result/4-3-eye-comparison.png`, Buffer.from(u.split(',')[1], 'base64')); log('4-3', true, 'result/4-3-eye-comparison.png');
-  });
-  await guard('6-3', async () => { await b.click('2倍（24×24）', '粗さ'); const a = await b.run(`return px(cv('出力シート'))`); await b.click('立ち絵・スチル'); const s = await b.run(`return !!cv('変換結果')`); await b.click('歩行キャラ'); log('6-3', s && a === (await b.run(`return px(cv('出力シート'))`)), '画像と設定が残る'); await b.click('等倍（48×48）', '粗さ'); });
-  await guard('6-4', async () => {
-    const o = {}; for (const w of [1280, 800]) for (const page of ['立ち絵・スチル', '歩行キャラ']) { await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false }); await b.settle(); await b.click(page); await b.run('scrollTo(0,0)'); await b.settle(); o[`${w} ${page}`] = await b.run(`return {横はみ出し:document.documentElement.scrollWidth-innerWidth,隠れたボタン:vis('button').filter(e=>{const r=e.getBoundingClientRect();return r.left<0||r.right>innerWidth}).map(e=>e.textContent)}`); await b.shot(`6-4-${w}-${page === '歩行キャラ' ? 'walk' : 'still'}.png`); }
-    await b.send('Emulation.clearDeviceMetricsOverride'); await b.settle(); log('6-4', Object.values(o).every((v) => v.横はみ出し <= 0 && !v.隠れたボタン.length), o);
-  });
-  await guard('5-2', async () => { await loadWalk('white'); await b.shot('5-2-fixed.png'); const t = await b.run(`return vis('[role=status]').map(e=>e.textContent).join('/')`); await loadWalk('walk'); const gone = await b.run(`return vis('[role=status]').length`); log('5-2', /塗りつぶされ/.test(t) && gone === 0, `白い背景での警告: ${t} / 透過の絵に替えた後の警告 ${gone}件`); await b.click('立ち絵・スチル'); await b.click('立ち絵（透過）', '種類'); await b.pick('元絵', I + 'white/frontStand.png'); const p1 = await b.run(`return vis('[role=status]').length`); await b.click('スチル（816×624）', '種類'); const p2 = await b.run(`return vis('[role=status]').length`); await b.pick('元絵', I + 'portrait.png'); await b.click('立ち絵（透過）', '種類'); const p3 = await b.run(`return vis('[role=status]').length`); log('5-2 立ち絵', p1 === 1 && p2 === 0 && p3 === 0, `白背景の立ち絵 ${p1}件、スチル ${p2}件、透過の立ち絵 ${p3}件`); await b.click('歩行キャラ'); });
-  const height = () => b.run(`const d=cv('出力シート').getContext('2d').getImageData(48,0,48,48).data;let a=48,z=-1;for(let y=0;y<48;y++)for(let x=16;x<32;x++)if(d[(y*48+x)*4+3]){a=Math.min(a,y);z=y}return z-a+1`);
-  await guard('5-3', async () => { const h = () => b.run(`return px(cv('出力シート'))`), o = {}; for (const t of ['キャンバスの中央', '立ちポーズの中央']) { await b.click(t, '左右の中心'); await loadWalk('walk'); const h0 = await h(); await loadWalk('speck'); o[t] = h0 === (await h()); } await b.shot('5-3-fixed.png'); await b.click('キャンバスの中央', '左右の中心'); log('5-3', Object.values(o).every(Boolean), { 消し残しがない絵と出力が同じ: o }); });
-  await guard('5-6', async () => { await b.pick(L.backStep, I + 'flat.png'); const t = await alertText(); await b.pick(L.backStep, I + 'walk/backStep.png'); log('5-6 7枚', /そろえて/.test(t) && !(await alertText()), t); });
-  await guard('5-7b', async () => { await loadWalk('small'); log('5-7 小さい歩行絵', !(await alertText()) && !!(await b.run(`return !!cv('出力シート')`)), '40×40でも変換できる'); });
-}
-const ext = b.requests.filter((u) => !/^(data:|blob:|https?:\/\/localhost:5173|wss?:\/\/localhost:5173|about:)/.test(u));
-log('6-1', ext.length === 0, `通信 ${b.requests.length}件、うち外部 ${ext.length}件 ${ext.slice(0, 5)}`);
-log('コンソールエラー', b.errors.length === 0, b.errors.slice(0, 5));
-fs.writeFileSync(`${ROOT}/result/${name}.json`, JSON.stringify({ version: b.version, res }, null, 1)); await b.close();
+await guard('A4 比べる・指す・設定違い', async () => {
+  await b.click('元の絵と比べる'); const n = await count('.compare canvas');
+  const p = await b.run(`const e=vis('.probe')[1];e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width*24.5/48,r.y+r.height*20.5/48]`);
+  await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1] }); await b.settle();
+  const text = (await texts('.readout'))[0], i = (20 * 144 + 48 + 24) * 4, hex = '#' + [0, 1, 2].map((k) => sheet.data[i + k].toString(16).padStart(2, '0')).join('');
+  await b.shot(`${name}-A4.png`);
+  log('A4 指した場所の枠と色', n === 2 && (await count('.mark')) === 2 && text.includes('左から25、上から21') && text.includes(hex), text);
+  const v = (await texts('.frames button:not([aria-pressed])')); await b.clickEl(`vis('.frames button:not([aria-pressed])')[2]`);
+  const small = pixels(decode(await save('シートの下敷きを保存')));
+  log('A4b 設定違いの見本に切り替わる', v.length === 3 && same(small, await expected('walk', Object.keys(L), { coarseness: 2 })), v);
+  await b.click('48×48', '粗さ'); await b.click('コマと動き');
+});
+await guard('B1 シートの往復', async () => {
+  await b.click('2　自分のドットを確かめる'); await pickMany(OWN, [await (async () => { const f = `${tmp}/sheet.png`; fs.writeFileSync(f, encode(sheet)); return f; })()]);
+  const states = await texts('.cells button'); await b.shot(`${name}-B1.png`);
+  const out = await save('ツクール用シートを保存');
+  log('B1 描いたシートが全画素そのまま出る', states.every((t) => t === '描いた') && same(pixels(decode(out)), sheet), out.split('/').at(-1));
+  await b.click('重ねる', '比べかた'); await b.shot(`${name}-B1-overlay.png`); log('B1b 重ねて比べられる', await has('見本に自分のドットを重ねたもの')); await b.click('並べる', '比べかた');
+});
+await guard('B2 コマごとの割り当てと反転', async () => {
+  await b.click('すべて外す');
+  const files = [0, 1].map((c) => { const f = `${tmp}/koma_${c + 1}.png`; fs.writeFileSync(f, encode(cut(sheet, 0, c))); return f; });
+  await b.clickEl(`vis('.cells button')[0]`); await pickMany(OWN, files);
+  const guess = await b.run(`return vis('.assign select').map(s=>s.selectedOptions[0].textContent)`); await b.shot(`${name}-B2-assign.png`);
+  await b.click('コマに入れる'); const states = await texts('.cells button');
+  await b.shot(`${name}-B2.png`);
+  const out = pixels(decode(await save('ツクール用シートを保存')));
+  log('B2 名前順に割り当て、反転で補う', guess.join() === '下・一歩,下・立ち' && states.slice(0, 3).join() === '描いた,描いた,反転' && states.slice(3).every((t) => t === 'まだ') && [0, 1, 2].every((c) => same(cut(out, 0, c), cut(sheet, 0, c))) && cut(out, 1, 1).data.every((v) => v === 0), { guess, states });
+  await b.clickEl(`vis('.cells button')[2]`); await b.clickEl(`vis('.stack .check input')[0]`);
+  log('B2b 反転をやめられる', (await texts('.cells button'))[2] === 'まだ');
+});
+await guard('B3 規格チェック', async () => {
+  await b.click('すべて外す');
+  fs.writeFileSync(`${tmp}/big.png`, encode({ width: 50, height: 48, data: new Uint8ClampedArray(50 * 48 * 4).fill(255) })); await pickMany(OWN, [`${tmp}/big.png`]);
+  const err = (await texts('[role=alert]'))[0] ?? '';
+  const bad = { ...sheet, data: new Uint8ClampedArray(sheet.data) }; bad.data.set([10, 20, 30, 128], (2 * 144 + 70) * 4); fs.writeFileSync(`${tmp}/bad.png`, encode(bad)); await pickMany(OWN, [`${tmp}/bad.png`]);
+  const found = await texts('.findings li'); await b.shot(`${name}-B3.png`);
+  log('B3 寸法違いは読み込まず、半透明は誤りとして出す', err.includes('50×48') && found.some((t) => t.startsWith('誤り') && t.includes('下・立ち')) && (await count('[role=alert]')) === 0, { err, found });
+});
+await guard('B4 色の情報付きPNGの色を変えない', async () => {
+  const png = encode(sheet), body = Buffer.alloc(8); body.write('gAMA', 0, 'latin1'); body.writeUInt32BE(100000, 4);
+  const crc = Buffer.alloc(4), len = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(body)); len.writeUInt32BE(4);
+  fs.writeFileSync(`${tmp}/gamma.png`, Buffer.concat([png.subarray(0, 33), len, body, crc, png.subarray(33)])); await pickMany(OWN, [`${tmp}/gamma.png`]);
+  log('B4 色の情報付きPNGの色を変えない', same(pixels(decode(await save('ツクール用シートを保存'))), sheet));
+});
+await guard('B5 24×24', async () => {
+  const half = await expected('walk', Object.keys(L), { coarseness: 2 }); half.data = new Uint8ClampedArray(half.data); fs.writeFileSync(`${tmp}/half.png`, encode(half)); await pickMany(OWN, [`${tmp}/half.png`]);
+  const out = pixels(decode(await save('ツクール用シートを保存'))); let bad = 0;
+  for (let y = 0; y < 192; y++) for (let x = 0; x < 144; x++) for (let k = 0; k < 4; k++) if (out.data[(y * 144 + x) * 4 + k] !== half.data[((y >> 1) * 72 + (x >> 1)) * 4 + k]) bad++;
+  log('B5 24×24のシートは2倍で出る', out.width === 144 && bad === 0);
+});
+await guard('C1 立ち絵の下敷き', async () => {
+  await b.click('立ち絵・スチル'); await b.pick('元の絵', `${I}portrait.png`); await sleep(500); await b.shot(`${name}-C1.png`);
+  const f = await save('下敷きを保存'), d = decode(f); log('C1 立ち絵の下敷きは拡大前の寸法', d.height === 208 && d.width === 140, f.split('/').at(-1));
+  await b.click('歩行キャラ'); log('C2 切り替えても読み込んだドットが残る', (await count('.cells button.drawn')) === 12);
+});
+await guard('C3 大きな絵', async () => {
+  await b.click('立ち絵・スチル'); await b.pick('元の絵', `${I}large.png`); await sleep(6000);
+  await b.run(`window.gaps=[];let p=performance.now();const f=()=>{const n=performance.now();gaps.push(n-p);p=n;requestAnimationFrame(f)};requestAnimationFrame(f)`);
+  await b.click('16', '色数'); await sleep(6000); const worst = Math.round(await b.run('return Math.max(...gaps)'));
+  log('C3 大きな絵（4000×6000）の設定変更で、続けて止まるのは1.5秒未満', worst < 1500, `最長${worst}ms`); await b.click('歩行キャラ');
+});
+await guard('D1 幅', async () => {
+  await b.click('1　見本を見る'); const over = [];
+  for (const w of [1280, 900, 600]) { await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }); await b.settle(); for (const t of ['1　見本を見る', '2　自分のドットを確かめる']) { await b.click(t); if (await b.run('return document.documentElement.scrollWidth>innerWidth')) over.push(`${w} ${t}`); await b.run('scrollTo(0,0)'); } }
+  await b.send('Emulation.clearDeviceMetricsOverride'); log('D1 横にはみ出さない', over.length === 0, over);
+});
+const outside = b.requests.filter((u) => !/^(https?|wss?):\/\/localhost:5173\/|^(data|blob):/.test(u));
+log('E1 外部への通信なし', outside.length === 0, outside); log('E2 画面のエラーなし', b.errors.length === 0, b.errors);
+fs.writeFileSync(`${ROOT}/result/${name}-ui.json`, JSON.stringify({ browser: b.version, res }, null, 1));
+await b.close();
+console.log(`${res.filter((r) => r.ok).length}/${res.length} 合格`);
