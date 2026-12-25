@@ -1,0 +1,45 @@
+{
+ "version": "Edg/159.0.4402.78",
+ "res": [
+  {
+   "id": "3-5 初期設定",
+   "ok": true,
+   "note": "初期設定はキャンバスの中央"
+  },
+  {
+   "id": "2-1",
+   "ok": true,
+   "note": "変換結果 420×624（140×208ドット）"
+  },
+  {
+   "id": "4-1 立ち絵",
+   "ok": true,
+   "note": "目レイヤーありの結果が計算と一致"
+  },
+  {
+   "id": "3-1",
+   "ok": true,
+   "note": "あと6→あと5→あと4→あと3→あと2→あと1→完成"
+  },
+  {
+   "id": "3-3",
+   "ok": false,
+   "note": "実行エラー ENOENT: no such file or directory, open 'D:\\DotTool\\test-output\\downloads\\edge\\null'"
+  },
+  {
+   "id": "3-4",
+   "ok": false,
+   "note": "実行エラー Cannot read properties of undefined (reading 'width')"
+  },
+  {
+   "id": "6-1",
+   "ok": true,
+   "note": "通信 51件、うち外部 0件 "
+  },
+  {
+   "id": "コンソールエラー",
+   "ok": true,
+   "note": []
+  }
+ ]
+}
