@@ -16,7 +16,7 @@ function App() {
           <button type="button" aria-pressed={material === 'walk'} onClick={() => setMaterial('walk')}>歩行キャラ</button>
           <button type="button" aria-pressed={material === 'still'} onClick={() => setMaterial('still')}>立ち絵・スチル</button>
         </nav>
-        <small>絵はこのブラウザの中だけで処理され、外部に送信されません</small>
+        <p className="promise">生成AIは使っていません。絵はこのブラウザの中だけで処理され、外部に送信されません</p>
       </header>
       <nav className="steps" aria-label="作業">
         <button type="button" aria-pressed={shown === 'sample'} onClick={() => setStep('sample')}>1　見本を見る</button>
