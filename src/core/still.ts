@@ -1,7 +1,7 @@
 import { reduceFrames, type ReduceSettings } from './convert';
 import { enlarge, flattenOnWhite, opaqueBounds, type Rect, type RgbaImage } from './image';
 
-/** MZ の標準画面サイズ */
+/** MV の標準画面サイズ */
 export const SCREEN_WIDTH = 816;
 export const SCREEN_HEIGHT = 624;
 

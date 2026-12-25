@@ -32,7 +32,7 @@ function WalkPreview({ cells, zoom }: { cells: RgbaImage[][]; zoom: number }) {
   const [playing, setPlaying] = useState(true);
   useEffect(() => {
     if (!playing) return;
-    // MZの標準速度では15フレーム（約0.25秒）ごとにコマが進む
+    // MVの標準速度では15フレーム（約0.25秒）ごとにコマが進む
     const timer = setInterval(() => setTick((t) => t + 1), 250);
     return () => clearInterval(timer);
   }, [playing]);
