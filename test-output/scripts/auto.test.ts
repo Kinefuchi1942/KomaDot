@@ -5,7 +5,7 @@ import { downscale } from '../../src/core/downscale';
 import { opaqueBounds, type RgbaImage } from '../../src/core/image';
 // @ts-ignore
 import { decode } from './png.mjs';
-const I = 'D:/DotTool/test-output/input/';
+const I = 'D:/KomaDot/test-output/input/';
 const load = (n: string): RgbaImage => decode(`${I}${n}.png`);
 const walk = (d: string) => Object.fromEntries(WALK_KEYS.map((k) => [k, load(`${d}/${k}`)])) as WalkImages;
 const walkEyes = () => Object.fromEntries(WALK_KEYS.filter((k) => !k.startsWith('back')).map((k) => [k, load(`walk/${k}-eyes`)])) as Partial<Record<WalkKey, RgbaImage>>;

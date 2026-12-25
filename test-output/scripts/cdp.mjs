@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-export const ROOT = 'D:/DotTool/test-output';
+export const ROOT = 'D:/KomaDot/test-output';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const EXE = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' };
 export async function launch(name, port) {

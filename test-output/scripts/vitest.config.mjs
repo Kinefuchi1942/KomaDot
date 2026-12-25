@@ -1,1 +1,1 @@
-export default { root: 'D:/DotTool', test: { include: ['test-output/scripts/auto.test.ts'], disableConsoleIntercept: true } };
+export default { root: 'D:/KomaDot', test: { include: ['test-output/scripts/auto.test.ts'], disableConsoleIntercept: true } };
