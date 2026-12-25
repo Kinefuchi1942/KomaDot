@@ -9,7 +9,7 @@ function App() {
   return (
     <>
       <header>
-        <h1>コマドット 試作</h1>
+        <h1><img src="./icon.svg" alt="" width="32" height="32" />コマドット 試作</h1>
         <nav>
           <button type="button" aria-pressed={page === 'still'} onClick={() => setPage('still')}>立ち絵・スチル</button>
           <button type="button" aria-pressed={page === 'walk'} onClick={() => setPage('walk')}>歩行キャラ</button>
