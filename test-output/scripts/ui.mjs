@@ -8,6 +8,8 @@ const name = process.argv[2] ?? 'chrome', b = await launch(name, name === 'edge'
 const res = [];
 const log = (id, ok, note = '') => { res.push({ id, ok, note }); console.log(ok ? '合格' : '不合格', id, typeof note === 'string' ? note : JSON.stringify(note)); };
 const guard = async (id, f) => { try { await f(); } catch (e) { log(id, false, '実行エラー ' + e.message); } };
+/** 「コマ」と「設定を変えた見本」のボタン。設定名（strong）の有無で見分ける */
+const FRAMES = '.frames button:not(:has(strong))', VARIANTS = '.frames button:has(strong)';
 const L = { frontStand: '正面・立ち', frontStep: '正面・一歩', backStand: '背面・立ち', backStep: '背面・一歩', sideStand: '左向き・立ち', sideStep1: '左向き・一歩1', sideStep2: '左向き・一歩2' };
 const OWN = '自分のドットを読み込む';
 const tmp = `${b.downloads}/own`; fs.mkdirSync(tmp, { recursive: true });
@@ -43,7 +45,7 @@ const expected = (dir, keys, s) => b.run(`const im={};for(const k of ${JSON.stri
 let sheet;
 await guard('A1 正面2枚だけで動く', async () => {
   await loadDir('walk', ['frontStand', 'frontStep']);
-  const labels = await texts('.frames button[aria-pressed]');
+  const labels = await texts(FRAMES);
   await b.shot(`${name}-A1.png`);
   const got = pixels(decode(await save('シートの下敷きを保存')));
   log('A1 正面2枚だけで動く', labels.length === 3 && !labels.some((t) => t.includes('まだ')) && (await has('動き')) && same(got, await expected('walk', ['frontStand', 'frontStep'], {})), labels);
@@ -72,9 +74,10 @@ await guard('A4 比べる・指す・設定違い', async () => {
   const text = (await texts('.readout'))[0], i = (20 * 144 + 48 + 24) * 4, hex = '#' + [0, 1, 2].map((k) => sheet.data[i + k].toString(16).padStart(2, '0')).join('');
   await b.shot(`${name}-A4.png`);
   log('A4 指した場所の枠と色', n === 2 && (await count('.mark')) === 2 && text.includes('左から25、上から21') && text.includes(hex), text);
-  const v = (await texts('.frames button:not([aria-pressed])')); await b.clickEl(`vis('.frames button:not([aria-pressed])')[2]`);
+  const v = await texts(VARIANTS), chosen = () => b.run(`return vis(${JSON.stringify(VARIANTS)}).findIndex(e=>e.getAttribute('aria-pressed')==='true')`);
+  const first = await chosen(); await b.clickEl(`vis(${JSON.stringify(VARIANTS)})[3]`);
   const small = pixels(decode(await save('シートの下敷きを保存')));
-  log('A4b 設定違いの見本に切り替わる', v.length === 3 && same(small, await expected('walk', Object.keys(L), { coarseness: 2 })), v);
+  log('A4b 並びを変えずに、設定違いの見本に切り替わる', v.length === 4 && first === 0 && (await chosen()) === 3 && (await texts(VARIANTS)).join() === v.join() && same(small, await expected('walk', Object.keys(L), { coarseness: 2 })), v);
   await b.click('48×48', '粗さ'); await b.click('コマと動き');
 });
 await guard('B1 シートの往復', async () => {
@@ -92,9 +95,9 @@ await guard('B2 コマごとの割り当てと反転', async () => {
   await b.click('コマに入れる'); const states = await texts('.cells button');
   await b.shot(`${name}-B2.png`);
   const out = pixels(decode(await save('ツクール用シートを保存')));
-  log('B2 名前順に割り当て、反転で補う', guess.join() === '下・一歩,下・立ち' && states.slice(0, 3).join() === '描いた,描いた,反転' && states.slice(3).every((t) => t === 'まだ') && [0, 1, 2].every((c) => same(cut(out, 0, c), cut(sheet, 0, c))) && cut(out, 1, 1).data.every((v) => v === 0), { guess, states });
+  log('B2 名前順に割り当て、反転で補う', guess.join() === '正面・一歩,正面・立ち' && states.slice(0, 3).join() === '描いた,描いた,反転' && states.slice(3).join().replaceAll('\n', '・') === '左向き・一歩1,左向き・立ち,左向き・一歩2,右向き・一歩1,右向き・立ち,右向き・一歩2,背面・一歩,背面・立ち,背面・逆の一歩' && [0, 1, 2].every((c) => same(cut(out, 0, c), cut(sheet, 0, c))) && cut(out, 1, 1).data.every((v) => v === 0), { guess, states });
   await b.clickEl(`vis('.cells button')[2]`); await b.clickEl(`vis('.stack .check input')[0]`);
-  log('B2b 反転をやめられる', (await texts('.cells button'))[2] === 'まだ');
+  log('B2b 反転をやめられる', (await texts('.cells button'))[2].replace('\n', '・') === '正面・逆の一歩');
 });
 await guard('B3 規格チェック', async () => {
   await b.click('すべて外す');
@@ -102,7 +105,7 @@ await guard('B3 規格チェック', async () => {
   const err = (await texts('[role=alert]'))[0] ?? '';
   const bad = { ...sheet, data: new Uint8ClampedArray(sheet.data) }; bad.data.set([10, 20, 30, 128], (2 * 144 + 70) * 4); fs.writeFileSync(`${tmp}/bad.png`, encode(bad)); await pickMany(OWN, [`${tmp}/bad.png`]);
   const found = await texts('.findings li'); await b.shot(`${name}-B3.png`);
-  log('B3 寸法違いは読み込まず、半透明は誤りとして出す', err.includes('50×48') && found.some((t) => t.startsWith('誤り') && t.includes('下・立ち')) && (await count('[role=alert]')) === 0, { err, found });
+  log('B3 寸法違いは読み込まず、半透明は誤りとして出す', err.includes('50×48') && found.some((t) => t.startsWith('誤り') && t.includes('正面・立ち')) && (await count('[role=alert]')) === 0, { err, found });
 });
 await guard('B4 色の情報付きPNGの色を変えない', async () => {
   const png = encode(sheet), body = Buffer.alloc(8); body.write('gAMA', 0, 'latin1'); body.writeUInt32BE(100000, 4);
@@ -118,7 +121,12 @@ await guard('B5 24×24', async () => {
 });
 await guard('C1 立ち絵の下敷き', async () => {
   await b.click('立ち絵・スチル'); await b.pick('元の絵', `${I}portrait.png`); await sleep(500); await b.shot(`${name}-C1.png`);
-  const f = await save('下敷きを保存'), d = decode(f); log('C1 立ち絵の下敷きは拡大前の寸法', d.height === 208 && d.width === 140, f.split('/').at(-1));
+  const f = await save('下敷きを保存'), d = decode(f), src = decode(`${I}portrait.png`);
+  // 余白を除いた絵を高さ624に縮め、粗さ3で割った寸法になる
+  let left = src.width, right = -1, top = src.height, bottom = -1;
+  for (let y = 0; y < src.height; y++) for (let x = 0; x < src.width; x++) if (src.data[(y * src.width + x) * 4 + 3] >= 128) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
+  const width = Math.ceil(((right - left + 1) * 624) / (bottom - top + 1) / 3 - 1e-6);
+  log('C1 立ち絵の下敷きは拡大前の寸法', d.height === 208 && d.width === width, f.split('/').at(-1));
   await b.click('歩行キャラ'); log('C2 切り替えても読み込んだドットが残る', (await count('.cells button.drawn')) === 12);
 });
 await guard('C3 大きな絵', async () => {

@@ -125,12 +125,12 @@ describe('規格チェック', () => {
     expect(check({ 0: body, 1: body })).toEqual(['confirm:まだ描いていないコマが9個ある（保存すると透明になる）']);
   });
   it('半透明は誤り、足元・1コマだけの色・塗られた背景は確認', () => {
-    expect(check({ 0: body, 1: body, 4: box(48, 0, 0, 1, 1, 0x336699, 128) })[0]).toBe('error:「左・立ち」に半透明のドットが1個ある');
+    expect(check({ 0: body, 1: body, 4: box(48, 0, 0, 1, 1, 0x336699, 128) })[0]).toBe('error:「左向き・立ち」に半透明のドットが1個ある');
     const raised = box(48, 10, 7, 20, 40, 0x336699);
-    expect(check({ 0: raised, 1: body, 4: body })).toContain('confirm:「下・一歩」の足元が、ほかのコマより1ドット高い');
+    expect(check({ 0: raised, 1: body, 4: body })).toContain('confirm:「正面・一歩」の足元が、ほかのコマより1ドット高い');
     const odd = box(48, 10, 8, 20, 40, 0x336698);
     const found = checkCells(fillByMirror(gridOf({ 0: body, 1: body, 4: odd }), none));
-    expect(found.find((f) => f.colors)).toMatchObject({ text: '「左・立ち」にしかない色が1色ある', colors: [0x336698] });
+    expect(found.find((f) => f.colors)).toMatchObject({ text: '「左向き・立ち」にしかない色が1色ある', colors: [0x336698] });
     expect(check({ 1: box(48, 0, 0, 48, 48, 0xffffff) })[0]).toContain('背景が塗られている');
   });
 });

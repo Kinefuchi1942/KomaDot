@@ -6,7 +6,8 @@ export type CellGrid = (RgbaImage | null)[][];
 
 export const ROWS = 4;
 export const COLUMNS = 3;
-export const ROW_LABELS = ['下', '左', '右', '上'] as const;
+/** 行の呼び方。ツクールの下・左・右・上に当たる */
+export const ROW_LABELS = ['正面', '左向き', '右向き', '背面'] as const;
 
 export function cellLabel(row: number, column: number): string {
   const side = row === 1 || row === 2;

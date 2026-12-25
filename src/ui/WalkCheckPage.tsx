@@ -143,11 +143,11 @@ export function WalkCheckPage({ sample, flipRanges, onFlipRange }: Props) {
               <button type="button" key={i} className={state} aria-pressed={i === selected}
                 aria-label={`${labelOf(i)}：${STATE_LABELS[state]}`} onClick={() => setSelected(i)}>
                 {image && <Thumb image={image} dotSize={own.dotSize} label="" size={48} />}
-                <span>{STATE_LABELS[state]}</span>
+                <span>{state === 'empty' ? labelOf(i).replace('・', '\n') : STATE_LABELS[state]}</span>
               </button>
             ))}
           </div>
-          <small>上から 下・左・右・上向き</small>
+          <small>上から 正面・左向き・右向き・背面（ツクールの下・左・右・上）</small>
         </fieldset>
         <label
           className={`loader${over ? ' over' : ''}`}
@@ -236,7 +236,7 @@ export function WalkCheckPage({ sample, flipRanges, onFlipRange }: Props) {
                 <div className="walkers">
                   {images.map((r, y) => r.some(Boolean) && (
                     <figure key={y}>
-                      <Walker label={`${ROW_LABELS[y]}向きの歩行（実寸）`} row={r} dotSize={own.dotSize} zoom={48 / own.dotSize}
+                      <Walker label={`${ROW_LABELS[y]}の歩行（実寸）`} row={r} dotSize={own.dotSize} zoom={48 / own.dotSize}
                         playing={playing} interval={interval} />
                     </figure>
                   ))}
