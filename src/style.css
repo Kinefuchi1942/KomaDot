@@ -115,5 +115,10 @@ canvas { display: block; image-rendering: pixelated; }
 p.empty { padding: 36px 16px; text-align: center; color: var(--sub); border: 1px dashed var(--line); border-radius: 6px; }
 .warning { padding: 9px 12px; border-left: 4px solid #b26a00; background: #fff4de; color: #6b4000; }
 p.error { padding: 9px 12px; border-left: 4px solid #b3261e; background: #fbe9e7; color: #7c1812; }
+.tutorial { position: fixed; z-index: 10; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(480px, calc(100vw - 32px)); padding: 14px 18px; background: #fff; border: 2px solid #d1005d; border-radius: 8px; box-shadow: 0 6px 24px #0004; }
+.tutorial h2 { margin: 2px 0 0; }
+.tutorial .choices { justify-content: flex-end; }
+.tutorial .choices button:first-child { margin-right: auto; }
+body:has(.tutorial) { padding-bottom: 230px; }
 @media (max-width: 1000px) { main { grid-template-columns: 250px minmax(0, 1fr); } main > aside:last-child { grid-column: 1 / -1; border-top: 1px solid var(--line); } section { border-right: 0; } }
 @media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); } section { border-width: 1px 0 0; min-height: 0; } }

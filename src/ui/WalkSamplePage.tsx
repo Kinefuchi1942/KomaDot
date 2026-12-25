@@ -145,7 +145,7 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
       <aside>
         <Choice label="向き" value={direction} onChange={setDirection}
           options={[['front', '正面'], ['side', '横'], ['back', '背面']]} />
-        <fieldset>
+        <fieldset data-tour="walk-source">
           <legend>元の絵（ラフで可）</legend>
           <div className="slots">
             {keys.map((key) => (
@@ -177,10 +177,10 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
             </div>
           )}
         </details>
-        <button type="button" onClick={() => { onTestImages(); setMessage(''); }}>テスト用の絵を読み込む</button>
+        <button type="button" data-tour="walk-source" onClick={() => { onTestImages(); setMessage(''); }}>テスト用の絵を読み込む</button>
       </aside>
 
-      <section>
+      <section data-tour="walk-view">
         <ErrorText>{message || error}</ErrorText>
         {filled.length > 0 && (
           <Warning>
@@ -258,7 +258,7 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
         )}
       </section>
 
-      <aside>
+      <aside data-tour="walk-save">
         {result && all.length > 0 ? (
           <>
             <div>

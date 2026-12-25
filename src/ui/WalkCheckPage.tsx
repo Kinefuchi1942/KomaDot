@@ -150,6 +150,7 @@ export function WalkCheckPage({ sample, flipRanges, onFlipRange }: Props) {
           <small>上から 正面・左向き・右向き・背面（ツクールの下・左・右・上）</small>
         </fieldset>
         <label
+          data-tour="check-load"
           className={`loader${over ? ' over' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
@@ -227,7 +228,7 @@ export function WalkCheckPage({ sample, flipRanges, onFlipRange }: Props) {
         <p className="note">読み込んだドットの色や形は変えません。ツールがするのは、反転、整数倍の拡大、配置だけです。</p>
       </section>
 
-      <aside>
+      <aside data-tour="check-result">
         <div>
           <h2>歩かせる</h2>
           <div className="stage" style={{ background }}>

@@ -103,7 +103,7 @@ export function StillPage() {
 
   return (
     <main>
-      <aside>
+      <aside data-tour="still-source">
         <ImageSlot label="元の絵" image={image}
           onLoad={(img) => { setImage(img); setEyes(undefined); patch({ range: FULL_RANGE }); setMessage(''); }} onError={setMessage} />
         <Choice label="種類" value={settings.kind} onChange={setKind}
@@ -142,7 +142,7 @@ export function StillPage() {
         </div>
       </aside>
 
-      <section>
+      <section data-tour="still-view">
         <ErrorText>{message || error}</ErrorText>
         {filled && settings.kind === 'portrait' && (
           <Warning>
@@ -191,7 +191,7 @@ export function StillPage() {
         )}
       </section>
 
-      <aside>
+      <aside data-tour="still-save">
         {result ? (
           <>
             <div>
