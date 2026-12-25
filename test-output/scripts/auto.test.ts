@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertStill } from '../../src/core/still';
+import { convertStill, FULL_RANGE } from '../../src/core/still';
 import { convertWalk, layoutWalk, WALK_KEYS, type WalkImages, type WalkKey, type WalkSettings } from '../../src/core/walk';
 import { downscale } from '../../src/core/downscale';
 import { enlarge, opaqueBounds, type RgbaImage } from '../../src/core/image';
@@ -25,12 +25,12 @@ describe('2-3 全96通り', () => {
   it.each(['portrait', 'still'] as const)('%s', (kind) => {
     const src = load(kind), eyes = kind === 'portrait' ? load('portrait-eyes') : undefined; let n = 0, slow = 0;
     for (const coarseness of [2, 3, 4]) for (const colors of [8, 16, 24, 32, 48, 64, 96, 128]) for (const method of ['dominant', 'average'] as const) for (const dither of [false, true]) {
-      const t = performance.now(), r = convertStill(src, { kind, coarseness, colors, method, dither, eyeCoverage: 0.25 }, eyes); slow = Math.max(slow, performance.now() - t);
-      const s = inspect(r.image, coarseness), id = `${coarseness}/${colors}/${method}/${dither}`;
+      const t = performance.now(), r = convertStill(src, { kind, coarseness, colors, method, dither, eyeCoverage: 0.25, width: 816, height: 624, range: FULL_RANGE }, eyes); slow = Math.max(slow, performance.now() - t);
+      const image = enlarge(r.dots, coarseness), s = inspect(image, coarseness), id = `${coarseness}/${colors}/${method}/${dither}`;
       expect(s.uneven, id).toBe(0); expect(s.colors, id).toBeLessThanOrEqual(colors);
       expect(s.alpha, id).toEqual(kind === 'still' ? [255] : [0, 255]);
-      if (kind === 'still') expect([r.image.width, r.image.height], id).toEqual([816, 624]);
-      else { expect(r.image.height, id).toBeLessThanOrEqual(624); expect(Math.abs(r.image.width / r.image.height - r.rect.width / r.rect.height), id).toBeLessThan(1e-6); }
+      if (kind === 'still') expect([image.width, image.height], id).toEqual([816, 624]);
+      else { expect(image.height, id).toBeLessThanOrEqual(624); expect(Math.abs(image.width / image.height - r.rect.width / r.rect.height), id).toBeLessThan(1e-6); }
       n++;
     }
     console.log(kind, n, '通り 最長', Math.round(slow), 'ms'); expect(n).toBe(96);
@@ -48,8 +48,8 @@ it('3-2 頭の幅と位置が同じ向きのコマで変わらない／枠で切
 it('3-5 剣を持つキャラの体の中心', () => {
   const shift = (center: 'pose' | 'canvas') => {
     const { cells } = convertWalk(walk('sword'), { ...base, center });
-    // 青い服の左右の中心
-    const mid = (c: RgbaImage) => { let a = 99, b = -1; for (let y = 26; y < 40; y++) for (let x = 0; x < 48; x++) { const i = (y * 48 + x) * 4; if (c.data[i + 3] && c.data[i + 2] > 140 && c.data[i] < 100) { a = Math.min(a, x); b = Math.max(b, x); } } return (a + b) / 2; };
+    // 顔（肌色）の左右の中心。服は三つ編みで片側が隠れるため使わない
+    const mid = (c: RgbaImage) => { let a = 99, b = -1; for (let y = 18; y < 26; y++) for (let x = 0; x < 48; x++) { const i = (y * 48 + x) * 4; if (c.data[i + 3] && c.data[i] > 240 && c.data[i + 1] > 205 && c.data[i + 1] < 235 && c.data[i + 2] < 215) { a = Math.min(a, x); b = Math.max(b, x); } } return (a + b) / 2; };
     return Math.abs(mid(cells[0][0]!) - mid(cells[0][2]!));
   };
   console.log('体のずれ（ドット） pose', shift('pose'), 'canvas', shift('canvas')); expect(shift('canvas')).toBeLessThanOrEqual(1); expect(shift('pose')).toBeGreaterThan(1);
