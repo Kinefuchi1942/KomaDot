@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAco } from './aco';
 import { checkCells } from './check';
+import { belowNeck, flipBox, flipWithin, FULL_FLIP } from './flip';
 import { encodeGif } from './gif';
 import { createImage, flipHorizontal, type RgbaImage } from './image';
 import { composeSheet, emptyGrid, exportSheet, fillByMirror, identifyOwn, splitSheet, type CellGrid } from './sheet';
@@ -49,7 +50,7 @@ describe('自分のドットのシート', () => {
     const seven = gridOf({ 0: art[0], 1: art[1], 3: art[2], 4: art[3], 5: art[0], 9: art[1], 10: art[2] });
     const states = fillByMirror(seven, none).flat().map((c) => c.state);
     expect(states).toEqual(['drawn', 'drawn', 'mirrored', 'drawn', 'drawn', 'drawn', 'mirrored', 'mirrored', 'mirrored', 'drawn', 'drawn', 'mirrored']);
-    const filled = fillByMirror(seven, none);
+    const filled = fillByMirror(seven, none, { front: FULL_FLIP });
     expect(filled[0][2].image).toEqual(flipHorizontal(art[0]));
     expect(filled[2][2].image).toEqual(flipHorizontal(art[0]));
     seven[0][2] = art[3];
@@ -57,6 +58,62 @@ describe('自分のドットのシート', () => {
   });
   it('補わないコマを選べる。正面の立ちは補わない', () => {
     expect(fillByMirror(gridOf({ 0: art[0] }), new Set([2]))[0].map((c) => c.state)).toEqual(['drawn', 'empty', 'empty']);
+  });
+});
+
+describe('逆の一歩で反転する範囲', () => {
+  /** 頭（幅20）、首（幅8）、体（幅16）。左の髪飾りと左手だけが左右非対称 */
+  const person = (size = 48) => {
+    const k = size / 48;
+    const img = createImage(size, size);
+    for (const [x, y, w, h, rgb] of [[14, 4, 20, 20, 1], [20, 24, 8, 2, 2], [16, 26, 16, 22, 3], [14, 6, 4, 4, 4], [12, 30, 4, 4, 5]]) {
+      const part = box(size, x * k, y * k, w * k, h * k, rgb);
+      for (let i = 0; i < part.data.length; i += 4) if (part.data[i + 3]) img.data.set(part.data.subarray(i, i + 4), i);
+    }
+    return img;
+  };
+  const rows = (img: RgbaImage, from: number, to: number) => img.data.slice(from * img.width * 4, to * img.width * 4);
+
+  it('標準では首から下だけを反転し、頭は元のコマのまま残す', () => {
+    const step = person();
+    expect(flipBox(belowNeck(step), 48)).toEqual({ left: 0, top: 24, right: 48, bottom: 48 });
+    for (const row of [0, 3]) {
+      const made = fillByMirror(gridOf({ [row * 3]: step }), none)[row][2].image!;
+      expect(rows(made, 0, 24)).toEqual(rows(step, 0, 24));
+      expect(rows(made, 24, 48)).toEqual(rows(flipHorizontal(step), 24, 48));
+      expect(made).not.toEqual(step);
+    }
+  });
+  it('首の位置は、一歩より立ちのコマを優先して決める', () => {
+    const step = box(48, 10, 0, 20, 48, 1);
+    expect(fillByMirror(gridOf({ 0: step, 1: person() }), none)[0][2].image).toEqual(flipWithin(step, { ...FULL_FLIP, top: 0.5 }));
+  });
+  it('くびれがなければ中ほどから下、何もなければ全体', () => {
+    expect(belowNeck(box(48, 10, 8, 20, 40, 1)).top).toBe(28 / 48);
+    expect(belowNeck(createImage(48, 48))).toEqual(FULL_FLIP);
+  });
+  it('指定した範囲の外は1画素も変わらず、2回反転すると元に戻る', () => {
+    const step = person();
+    const range = { top: 28 / 48, bottom: 32 / 48, width: 26 / 48 };
+    const made = flipWithin(step, range);
+    for (let y = 0; y < 48; y++)
+      for (let x = 0; x < 48; x++) {
+        const from = y >= 28 && y < 32 && x >= 11 && x < 37 ? 47 - x : x;
+        expect(made.data.slice((y * 48 + x) * 4, (y * 48 + x) * 4 + 4)).toEqual(step.data.slice((y * 48 + from) * 4, (y * 48 + from) * 4 + 4));
+      }
+    expect(flipWithin(made, range)).toEqual(step);
+    expect(flipWithin(step, FULL_FLIP)).toEqual(flipHorizontal(step));
+  });
+  it('正面と背面は別々に指定でき、横向きは全体を反転する', () => {
+    const step = person();
+    const cells = fillByMirror(gridOf({ 0: step, 3: step, 9: step }), none, { front: FULL_FLIP });
+    expect(cells[0][2].image).toEqual(flipHorizontal(step));
+    expect(cells[2][0].image).toEqual(flipHorizontal(step));
+    expect(cells[3][2].image).toEqual(flipWithin(step, belowNeck(step)));
+  });
+  it('粗さが変わっても同じ高さを指し、範囲は必ず1ドット以上残る', () => {
+    expect(flipBox(belowNeck(person(24)), 24).top).toBe(12);
+    expect(flipBox({ top: 1, bottom: 0, width: 0 }, 24)).toEqual({ left: 11, top: 23, right: 13, bottom: 24 });
   });
 });
 

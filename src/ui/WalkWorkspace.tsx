@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
+import type { FlipRange } from '../core/flip';
 import { convertWalk, type WalkSettings } from '../core/walk';
 import { sampleWalk } from '../samples';
 import { messageOf } from './io';
@@ -27,6 +28,9 @@ export function WalkWorkspace({ step }: { step: 'sample' | 'check' }) {
     }
   }, [input]);
 
+  const onFlipRange = (side: 'front' | 'back', range?: FlipRange) =>
+    setSettings((s) => ({ ...s, flipRanges: { ...s.flipRanges, [side]: range } }));
+
   return (
     <>
       <div hidden={step !== 'sample'}>
@@ -42,6 +46,7 @@ export function WalkWorkspace({ step }: { step: 'sample' | 'check' }) {
           }}
           onEyes={(key, image) => setEyes((s) => ({ ...s, [key]: image }))}
           onSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+          onFlipRange={onFlipRange}
           onTestImages={() => {
             const test = sampleWalk();
             setImages(test.images);
@@ -49,7 +54,7 @@ export function WalkWorkspace({ step }: { step: 'sample' | 'check' }) {
           }}
         />
       </div>
-      <div hidden={step !== 'check'}><WalkCheckPage sample={sample} /></div>
+      <div hidden={step !== 'check'}><WalkCheckPage sample={sample} flipRanges={settings.flipRanges} onFlipRange={onFlipRange} /></div>
     </>
   );
 }

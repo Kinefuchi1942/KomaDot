@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { toHex } from '../core/aco';
 import { checkCells } from '../core/check';
+import type { FlipRange, FlipRanges } from '../core/flip';
 import type { RgbaImage } from '../core/image';
 import {
   cellLabel, COLUMNS, emptyGrid, exportSheet, fillByMirror, identifyOwn, mirrorOf, ROW_LABELS, ROWS, splitSheet,
@@ -8,6 +9,7 @@ import {
 } from '../core/sheet';
 import { walkFileName } from '../core/walk';
 import { Compare, zoomFor, type Pane } from './DotView';
+import { FlipRangePicker } from './FlipRangePicker';
 import { messageOf, readPng, savePng } from './io';
 import { Check, Choice, ErrorText } from './parts';
 import { sourceLayer, SPEEDS, type WalkSampleState } from './walk';
@@ -31,7 +33,14 @@ interface Pending {
   target: number;
 }
 
-export function WalkCheckPage({ sample }: { sample: WalkSampleState }) {
+interface Props {
+  sample: WalkSampleState;
+  /** 逆の一歩で反転する範囲。見本と共通 */
+  flipRanges?: FlipRanges;
+  onFlipRange: (side: 'front' | 'back', range?: FlipRange) => void;
+}
+
+export function WalkCheckPage({ sample, flipRanges, onFlipRange }: Props) {
   const [own, setOwn] = useState<Own>({ dotSize: 48, cells: emptyGrid() });
   const [noMirror, setNoMirror] = useState<ReadonlySet<number>>(new Set());
   const [pending, setPending] = useState<Pending[]>([]);
@@ -49,14 +58,15 @@ export function WalkCheckPage({ sample }: { sample: WalkSampleState }) {
 
   const row = Math.floor(selected / COLUMNS);
   const column = selected % COLUMNS;
-  const cells = useMemo(() => fillByMirror(own.cells, noMirror), [own, noMirror]);
+  const cells = useMemo(() => fillByMirror(own.cells, noMirror, flipRanges), [own, noMirror, flipRanges]);
   const images = useMemo(() => cells.map((r) => r.map((c) => c.image)), [cells]);
   const findings = useMemo(() => checkCells(cells), [cells]);
   const hasOwn = own.cells.flat().some(Boolean);
   const cell = cells[row][column];
   const sampleCell = sample.result?.cells[row][column] ?? null;
   const pair = mirrorOf(row, column);
-  const canMirror = !own.cells[row][column] && !!pair && !!own.cells[pair[0]][pair[1]];
+  const pairCell = pair && own.cells[pair[0]][pair[1]];
+  const canMirror = !own.cells[row][column] && !!pairCell;
 
   const load = async (files: File[]) => {
     if (files.length === 0) return;
@@ -205,6 +215,10 @@ export function WalkCheckPage({ sample }: { sample: WalkSampleState }) {
         <h2>{labelOf(selected)}</h2>
         {panes.length > 0 && (
           <Compare panes={panes} width={own.dotSize} height={own.dotSize} zoom={zoomFor(VIEW_SIZE, own.dotSize)} grid={grid} />
+        )}
+        {cell.state === 'mirrored' && pairCell && (row === 0 || row === 3) && (
+          <FlipRangePicker source={pairCell} cells={own.cells[row]} row={row} ranges={flipRanges}
+            onChange={(range) => onFlipRange(row === 0 ? 'front' : 'back', range)} />
         )}
         {!cell.image && (
           <p className="empty">このコマの自分のドットはまだありません。CLIP STUDIO PAINTで描いたPNGを左から読み込んでください。</p>

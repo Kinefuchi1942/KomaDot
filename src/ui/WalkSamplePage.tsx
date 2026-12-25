@@ -1,9 +1,11 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react';
+import type { FlipRange } from '../core/flip';
 import { encodeGif } from '../core/gif';
 import { enlarge, hasFilledBackground, type RgbaImage } from '../core/image';
 import { cellLabel, COLUMNS } from '../core/sheet';
 import { convertWalk, WALK_KEYS, type WalkKey, type WalkSettings } from '../core/walk';
 import { Compare, DotView, zoomFor, type Pane } from './DotView';
+import { FlipRangePicker } from './FlipRangePicker';
 import { messageOf, saveBlob, savePng } from './io';
 import { Check, Choice, ErrorText, EyeControls, ImageSlot, PalettePanel, Warning } from './parts';
 import { isSame, useVariantBase, variedOf, type VariantItem } from './variants';
@@ -24,9 +26,9 @@ type Direction = 'front' | 'side' | 'back';
 /** 見本を表示する、シートの行。横は左向き */
 const ROW_OF: Record<Direction, number> = { front: 0, side: 1, back: 3 };
 const HINTS: Record<Direction, string> = {
-  front: '2枚で歩きます。逆の一歩は左右反転で補います。',
+  front: '2枚で歩きます。逆の一歩は、首から下だけを左右反転して補います。',
   side: '3枚で歩きます。右向きは左右反転で補います。',
-  back: '2枚で歩きます。逆の一歩は左右反転で補います。',
+  back: '2枚で歩きます。逆の一歩は、首から下だけを左右反転して補います。',
 };
 
 const VIEW_SIZE = 336;
@@ -74,10 +76,11 @@ interface Props {
   onImage: (key: WalkKey, image: RgbaImage) => void;
   onEyes: (key: WalkKey, image?: RgbaImage) => void;
   onSettings: (patch: Partial<WalkSettings>) => void;
+  onFlipRange: (side: 'front' | 'back', range?: FlipRange) => void;
   onTestImages: () => void;
 }
 
-export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, onEyes, onSettings, onTestImages }: Props) {
+export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, onEyes, onSettings, onFlipRange, onTestImages }: Props) {
   const [direction, setDirection] = useState<Direction>('front');
   const [column, setColumn] = useState(1);
   const [view, setView] = useState<'motion' | 'source' | 'overlay'>('motion');
@@ -236,6 +239,10 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
                 </button>
               ))}
             </div>
+            {direction !== 'side' && cells[0] && (
+              <FlipRangePicker source={cells[0]} cells={cells} row={row} ranges={settings.flipRanges}
+                onChange={(range) => onFlipRange(direction, range)} />
+            )}
             <h2>設定を変えた見本</h2>
             <div className="frames">
               {later && variants.map(({ name, text, settings: s }) => (

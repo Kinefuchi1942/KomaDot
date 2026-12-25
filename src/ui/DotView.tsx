@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { flipBox, type FlipRange } from '../core/flip';
 import type { Rect, RgbaImage } from '../core/image';
 import { toHex } from '../core/aco';
 import { toCanvas } from './io';
@@ -8,6 +9,8 @@ export interface Layer {
   /** 画像のうち表示する範囲。省略時は全体 */
   rect?: Rect;
   flip?: boolean;
+  /** 反転する範囲。なければ全体 */
+  flipRange?: FlipRange | null;
   opacity?: number;
   /** ドット絵ではない元の絵。なめらかに縮小する */
   smooth?: boolean;
@@ -37,14 +40,28 @@ export const DotView = memo(function DotView({ label, width, height, zoom, layer
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!;
     ctx.clearRect(0, 0, w, h);
-    for (const { image, rect, flip, opacity = 1, smooth = false } of layers) {
+    for (const { image, rect, flip, flipRange, opacity = 1, smooth = false } of layers) {
       const r = rect ?? { x: 0, y: 0, width: image.width, height: image.height };
       ctx.save();
       ctx.globalAlpha = opacity;
       ctx.imageSmoothingEnabled = smooth;
       ctx.imageSmoothingQuality = 'high';
+      const draw = () => ctx.drawImage(toCanvas(image), r.x, r.y, r.width, r.height, 0, 0, w, h);
+      if (flip && flipRange) {
+        // 範囲の外はそのまま、中は反転して描く
+        const { left, top, right, bottom } = flipBox(flipRange, width);
+        const inside = new Path2D();
+        inside.rect(left * zoom, top * zoom, (right - left) * zoom, (bottom - top) * zoom);
+        const outside = new Path2D(inside);
+        outside.rect(0, 0, w, h);
+        ctx.save();
+        ctx.clip(outside, 'evenodd');
+        draw();
+        ctx.restore();
+        ctx.clip(inside);
+      }
       if (flip) ctx.setTransform(-1, 0, 0, 1, w, 0);
-      ctx.drawImage(toCanvas(image), r.x, r.y, r.width, r.height, 0, 0, w, h);
+      draw();
       ctx.restore();
     }
     if (!grid || zoom < 4) return;

@@ -1,3 +1,4 @@
+import { flipWithin, stepFlipRange, type FlipRanges } from './flip';
 import { blit, createImage, enlarge, flipHorizontal, opaqueBounds, type RgbaImage } from './image';
 
 /** ツクールの並び。cells[行][列]。行は下・左・右・上、列は一歩・立ち・逆の一歩 */
@@ -70,17 +71,18 @@ export interface OwnCell {
   image: RgbaImage | null;
 }
 
-/** 描いたコマを優先し、空きを左右反転で補う。noMirror に入れたコマ（行*3+列）は補わない */
-export function fillByMirror(drawn: CellGrid, noMirror: ReadonlySet<number>): OwnCell[][] {
-  return drawn.map((row, y) =>
-    row.map((image, x): OwnCell => {
+/** 描いたコマを優先し、空きを左右反転で補う。noMirror に入れたコマ（行*3+列）は補わない。正面と背面は ranges の範囲だけを反転する */
+export function fillByMirror(drawn: CellGrid, noMirror: ReadonlySet<number>, ranges: FlipRanges = {}): OwnCell[][] {
+  return drawn.map((row, y) => {
+    const range = stepFlipRange(y, row, ranges);
+    return row.map((image, x): OwnCell => {
       if (image) return { state: 'drawn', image };
       const pair = mirrorOf(y, x);
       const source = pair && drawn[pair[0]][pair[1]];
       if (!source || noMirror.has(y * COLUMNS + x)) return { state: 'empty', image: null };
-      return { state: 'mirrored', image: flipHorizontal(source) };
-    }),
-  );
+      return { state: 'mirrored', image: range ? flipWithin(source, range) : flipHorizontal(source) };
+    });
+  });
 }
 
 /** ツクール用のシート。1コマ48×48になるよう整数倍に拡大する */

@@ -1,4 +1,5 @@
 import { reduceFrames, type ReduceSettings } from './convert';
+import { flipWithin, stepFlipRange, type FlipRange, type FlipRanges } from './flip';
 import { flipHorizontal, mainBounds, type Rect, type RgbaImage } from './image';
 import { composeSheet, type CellGrid } from './sheet';
 
@@ -46,6 +47,8 @@ export interface WalkSettings extends Omit<ReduceSettings, 'dither'> {
   /** 1 = 48×48ドット、2 = 24×24ドットを2倍に拡大 */
   coarseness: 1 | 2;
   center: CenterMode;
+  /** 正面と背面の逆の一歩で、左右反転する範囲。なければ首から下 */
+  flipRanges?: FlipRanges;
 }
 
 export type WalkImages = Partial<Record<WalkKey, RgbaImage>>;
@@ -112,6 +115,8 @@ export function layoutWalk(images: WalkImages, center: CenterMode): Partial<Reco
 /** 見本のコマが、元の絵のどこから作られたか */
 export interface CellOrigin extends CellSource {
   rect: Rect;
+  /** 反転したコマで、反転した範囲。null なら全体 */
+  range: FlipRange | null;
 }
 
 export interface WalkResult {
@@ -139,15 +144,18 @@ export function convertWalk(
     dotSize,
     { ...settings, dither: false },
   );
-  const cells = WALK_LAYOUT.map((row) =>
-    row.map(({ key, flip }) => {
-      const frame = frames[keys.indexOf(key)];
-      if (!frame) return null;
-      return flip ? flipHorizontal(frame) : frame;
+  const sources = WALK_LAYOUT.map((row) => row.map(({ key }) => frames[keys.indexOf(key)] ?? null));
+  const ranges = sources.map((row, y) => stepFlipRange(y, row, settings.flipRanges));
+  const cells = WALK_LAYOUT.map((row, y) =>
+    row.map(({ flip }, x) => {
+      const frame = sources[y][x];
+      const range = ranges[y];
+      if (!frame || !flip) return frame;
+      return range ? flipWithin(frame, range) : flipHorizontal(frame);
     }),
   );
-  const origins = WALK_LAYOUT.map((row) =>
-    row.map((source) => (rects[source.key] ? { ...source, rect: rects[source.key]! } : null)),
+  const origins = WALK_LAYOUT.map((row, y) =>
+    row.map((source) => (rects[source.key] ? { ...source, rect: rects[source.key]!, range: ranges[y] } : null)),
   );
   return { dotSize, sheet: composeSheet(cells, dotSize), cells, origins, palette };
 }

@@ -60,6 +60,22 @@ form input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px
 .range-frame .bottom { bottom: -2px; }
 .range-frame .left.top, .range-frame .right.bottom { cursor: nwse-resize; }
 .range-frame .right.top, .range-frame .left.bottom { cursor: nesw-resize; }
+.flip-picker { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
+.flip-picker > div:last-child { flex: 1 1 220px; }
+.flip-picker .toolbar { margin-top: 0; }
+.flip-picker .toolbar input { width: 52px; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; }
+.flip-stage { position: relative; width: fit-content; margin: 9px; }
+.flip-frame { position: absolute; outline: 2px solid var(--accent); outline-offset: -1px; pointer-events: none; }
+.flip-frame i { position: absolute; pointer-events: auto; touch-action: none; }
+.flip-frame i::after { content: ''; position: absolute; inset: 0; margin: auto; background: #fff; border: 2px solid var(--accent); }
+.flip-frame .top, .flip-frame .bottom { left: 0; right: 0; height: 16px; cursor: ns-resize; }
+.flip-frame .top::after, .flip-frame .bottom::after { width: 34px; height: 10px; }
+.flip-frame .left, .flip-frame .right { top: 16px; bottom: 16px; width: 16px; cursor: ew-resize; }
+.flip-frame .left::after, .flip-frame .right::after { width: 10px; height: 34px; max-height: 100%; }
+.flip-frame .top { top: -8px; }
+.flip-frame .bottom { bottom: -8px; }
+.flip-frame .left { left: -8px; }
+.flip-frame .right { right: -8px; }
 .views, .compare { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
 figure { margin: 0; max-width: 100%; }
 figcaption { margin-bottom: 5px; }

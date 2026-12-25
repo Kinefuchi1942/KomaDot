@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { oklabToRgb, rgbToOklab } from './color';
 import { reduceFrames } from './convert';
 import { downscale } from './downscale';
+import { belowNeck, flipWithin, FULL_FLIP } from './flip';
 import { createImage, enlarge, flipHorizontal, hasFilledBackground, mainBounds, opaqueBounds, type RgbaImage } from './image';
 import { addToHistogram, applyPalette, extractPalette, type Histogram } from './palette';
 import { convertStill, FULL_RANGE, layoutStill, moveRange, resizeRange, type StillSettings } from './still';
@@ -262,8 +263,12 @@ describe('歩行キャラ', () => {
       [c.backStep, c.backStand, c.backStep],
     ]);
     // 反転で補う5コマ
-    expect(cells[0][2]).toEqual(flipHorizontal(cells[0][0]!));
-    expect(cells[3][2]).toEqual(flipHorizontal(cells[3][0]!));
+    expect(cells[0][2]).toEqual(flipWithin(cells[0][0]!, belowNeck(cells[0][1]!)));
+    expect(cells[3][2]).toEqual(flipWithin(cells[3][0]!, belowNeck(cells[3][1]!)));
+    const full = convertWalk(make(), { ...settings, flipRanges: { front: FULL_FLIP } });
+    expect(full.cells[0][2]).toEqual(flipHorizontal(cells[0][0]!));
+    expect(full.origins[0][2]!.range).toEqual(FULL_FLIP);
+    expect(full.origins[2][0]!.range).toBeNull();
     for (const i of [0, 1, 2]) expect(cells[2][i]).toEqual(flipHorizontal(cells[1][i]!));
     expect(cells[0][2]).not.toEqual(cells[0][0]);
   });

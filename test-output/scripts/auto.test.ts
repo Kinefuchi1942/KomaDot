@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertStill, FULL_RANGE } from '../../src/core/still';
+import { FULL_FLIP } from '../../src/core/flip';
 import { convertWalk, layoutWalk, WALK_KEYS, type WalkImages, type WalkKey, type WalkSettings } from '../../src/core/walk';
 import { downscale } from '../../src/core/downscale';
 import { enlarge, opaqueBounds, type RgbaImage } from '../../src/core/image';
@@ -47,7 +48,7 @@ it('3-2 頭の幅と位置が同じ向きのコマで変わらない／枠で切
 });
 it('3-5 剣を持つキャラの体の中心', () => {
   const shift = (center: 'pose' | 'canvas') => {
-    const { cells } = convertWalk(walk('sword'), { ...base, center });
+    const { cells } = convertWalk(walk('sword'), { ...base, center, flipRanges: { front: FULL_FLIP } });
     // 顔（肌色）の左右の中心。服は三つ編みで片側が隠れるため使わない
     const mid = (c: RgbaImage) => { let a = 99, b = -1; for (let y = 18; y < 26; y++) for (let x = 0; x < 48; x++) { const i = (y * 48 + x) * 4; if (c.data[i + 3] && c.data[i] > 240 && c.data[i + 1] > 205 && c.data[i + 1] < 235 && c.data[i + 2] < 215) { a = Math.min(a, x); b = Math.max(b, x); } } return (a + b) / 2; };
     return Math.abs(mid(cells[0][0]!) - mid(cells[0][2]!));
@@ -63,5 +64,5 @@ it('4-2 残す条件と目のドット数', () => {
 });
 it('5-3 隅のゴミによる左右の揺れ（記録）', () => {
   const mid = (c: RgbaImage) => { const b = opaqueBounds({ width: 48, height: 26, data: c.data.slice(0, 48 * 26 * 4) })!; return b.x + b.width / 2; };
-  for (const d of ['walk', 'speck']) for (const center of ['pose', 'canvas'] as const) { const { cells } = convertWalk(walk(d), { ...base, center }); console.log(d, center, '頭の中心 左の列/右の列:', mid(cells[0][0]!), mid(cells[0][2]!), ' 揺れ', Math.abs(mid(cells[0][0]!) - mid(cells[0][2]!)), 'ドット'); }
+  for (const d of ['walk', 'speck']) for (const center of ['pose', 'canvas'] as const) { const { cells } = convertWalk(walk(d), { ...base, center, flipRanges: { front: FULL_FLIP } }); console.log(d, center, '頭の中心 左の列/右の列:', mid(cells[0][0]!), mid(cells[0][2]!), ' 揺れ', Math.abs(mid(cells[0][0]!) - mid(cells[0][2]!)), 'ドット'); }
 });

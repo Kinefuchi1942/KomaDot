@@ -35,6 +35,6 @@ export interface WalkSampleState {
 export function sourceLayer(sample: WalkSampleState, row: number, column: number) {
   const origin = sample.result?.origins[row][column];
   const image = origin && sample.input.images[origin.key];
-  return image ? { image, rect: origin.rect, flip: origin.flip, smooth: true } : null;
+  return image ? { image, rect: origin.rect, flip: origin.flip, flipRange: origin.range, smooth: true } : null;
 }
 
