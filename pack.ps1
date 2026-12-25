@@ -1,11 +1,13 @@
 ﻿# 最新のコミットから、解凍して start.cmd で起動できる一式を releases に作る。
-# コミットの直後に .git/hooks/post-commit から呼ばれる。手動でも実行できる。
+# 必要なときに pack.cmd をダブルクリックして作る。
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 $root = $PSScriptRoot
 $name = git -C $root log -1 --date=format:%Y-%m-%d --format=KomaDot_%cd_%h
 if ($LASTEXITCODE) { throw 'コミットの情報を読めませんでした。' }
+if (git -C $root status --porcelain) { Write-Output '注意： まだコミットしていない変更があります。zipには入りません。' }
+Write-Output "最新のコミットから一式を作ります： $name"
 $zip = "$root\releases\$name.zip"
 if (Test-Path $zip) { Write-Output "作成済みです： $zip"; exit 0 }
 foreach ($needed in '.tools\node\node.exe', 'node_modules\vite\bin\vite.js') {
