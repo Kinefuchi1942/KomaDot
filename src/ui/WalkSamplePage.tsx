@@ -6,6 +6,7 @@ import { convertWalk, WALK_KEYS, type WalkKey, type WalkSettings } from '../core
 import { Compare, DotView, zoomFor, type Pane } from './DotView';
 import { messageOf, saveBlob, savePng } from './io';
 import { Check, Choice, ErrorText, EyeControls, ImageSlot, PalettePanel, Warning } from './parts';
+import { isSame, useVariantBase, variedOf, type VariantItem } from './variants';
 import { playOrder, sourceLayer, SPEEDS, type WalkInput, type WalkSampleState } from './walk';
 import { Walker } from './Walker';
 
@@ -37,16 +38,16 @@ const colorsOf = (s: WalkSettings) => `${s.colors}色`;
 const methodOf = (s: WalkSettings) => (s.method === 'average' ? '平均色' : '最も多い色');
 const coarsenessOf = (s: WalkSettings) => (s.coarseness === 1 ? '48×48' : '24×24');
 
-/** 今の設定から1つずつ変えた見本 */
-function variantsOf(s: WalkSettings) {
-  const variant = (name: string, show: (s: WalkSettings) => string, patch: Partial<WalkSettings>) => {
-    const settings = { ...s, ...patch };
-    return { name, from: show(s), to: show(settings), settings };
-  };
+/** 元の設定と、そこから1つずつ変えた見本 */
+function variantsOf(s: WalkSettings): VariantItem<WalkSettings>[] {
+  const coarse: WalkSettings = { ...s, coarseness: s.coarseness === 1 ? 2 : 1 };
+  const colors: WalkSettings = { ...s, colors: s.colors > 8 ? 8 : 16 };
+  const method: WalkSettings = { ...s, method: s.method === 'dominant' ? 'average' : 'dominant' };
   return [
-    variant('色数', colorsOf, { colors: s.colors > 8 ? 8 : 16 }),
-    variant('縮小方法', methodOf, { method: s.method === 'dominant' ? 'average' : 'dominant' }),
-    variant('粗さ', coarsenessOf, { coarseness: s.coarseness === 1 ? 2 : 1 }),
+    { name: '元の設定', text: `${coarsenessOf(s)}・${colorsOf(s)}・${methodOf(s)}`, settings: s },
+    { name: '色数だけ変更', text: colorsOf(colors), settings: colors },
+    { name: '縮小方法だけ変更', text: methodOf(method), settings: method },
+    { name: '粗さだけ変更', text: coarsenessOf(coarse), settings: coarse },
   ];
 }
 
@@ -115,7 +116,11 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
 
   // 設定違いの見本は、主の見本を出した後に計算する
   const later = useDeferredValue(sample, null);
-  const variants = useMemo(() => (later?.result ? variantsOf(later.input.settings) : []), [later]);
+  const base = useVariantBase(settings, variantsOf);
+  const variants = useMemo(
+    () => (later?.result ? variantsOf({ ...later.input.settings, ...variedOf(base) }) : []),
+    [later, base],
+  );
 
   const step = (move: number) => {
     setPlaying(false);
@@ -231,26 +236,17 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
                 </button>
               ))}
             </div>
-            <h2>設定を1つだけ変えた見本</h2>
-            <small>青い枠が今の見本です。ほかを押すと、書かれている設定だけが切り替わります。</small>
-            <div className="frames variants">
-              {later && (
-                <>
-                  <div className="current">
-                    <Variant input={later.input} settings={later.input.settings} row={row} column={column} />
-                    <strong>今の設定</strong>
-                    <span>{coarsenessOf(later.input.settings)}・{colorsOf(later.input.settings)}・{methodOf(later.input.settings)}</span>
-                  </div>
-                  {variants.map(({ name, from, to, settings: s }) => (
-                    <button type="button" key={name} onClick={() => onSettings(s)}>
-                      <Variant input={later.input} settings={s} row={row} column={column} />
-                      <strong>{name}を変える</strong>
-                      <span>{from} → {to}</span>
-                    </button>
-                  ))}
-                </>
-              )}
+            <h2>設定を変えた見本</h2>
+            <div className="frames">
+              {later && variants.map(({ name, text, settings: s }) => (
+                <button type="button" key={name} aria-pressed={isSame(s, settings)} onClick={() => onSettings(variedOf(s))}>
+                  <Variant input={later.input} settings={s} row={row} column={column} />
+                  <strong>{name}</strong>
+                  <span>{text}</span>
+                </button>
+              ))}
             </div>
+            <small>押すと、その設定に切り替わります。青い枠が今の設定です。設定欄でここにない設定を選ぶと、それを元に見本を作り直します。</small>
           </>
         )}
       </section>

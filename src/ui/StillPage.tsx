@@ -5,6 +5,7 @@ import { samplePortrait, sampleStill } from '../samples';
 import { Compare, DotView, type Pane } from './DotView';
 import { messageOf, savePng } from './io';
 import { Check, Choice, ErrorText, EyeControls, ImageSlot, PalettePanel, Warning } from './parts';
+import { isSame, useVariantBase, variedOf, type VariantItem } from './variants';
 
 const INITIAL: StillSettings = {
   kind: 'portrait',
@@ -19,16 +20,16 @@ const coarsenessOf = (s: StillSettings) => `${s.coarseness}倍`;
 const colorsOf = (s: StillSettings) => `${s.colors}色`;
 const methodOf = (s: StillSettings) => (s.method === 'average' ? '平均色' : '最も多い色');
 
-/** 今の設定から1つずつ変えた見本 */
-function variantsOf(s: StillSettings) {
-  const variant = (name: string, show: (s: StillSettings) => string, patch: Partial<StillSettings>) => {
-    const settings = { ...s, ...patch };
-    return { name, from: show(s), to: show(settings), settings };
-  };
+/** 元の設定と、そこから1つずつ変えた見本 */
+function variantsOf(s: StillSettings): VariantItem<StillSettings>[] {
+  const coarse: StillSettings = { ...s, coarseness: s.coarseness === 4 ? 3 : s.coarseness + 1 };
+  const colors: StillSettings = { ...s, colors: s.colors > 16 ? 16 : 32 };
+  const method: StillSettings = { ...s, method: s.method === 'dominant' ? 'average' : 'dominant' };
   return [
-    variant('粗さ', coarsenessOf, { coarseness: s.coarseness === 4 ? 3 : s.coarseness + 1 }),
-    variant('色数', colorsOf, { colors: s.colors > 16 ? 16 : 32 }),
-    variant('縮小方法', methodOf, { method: s.method === 'dominant' ? 'average' : 'dominant' }),
+    { name: '元の設定', text: `${coarsenessOf(s)}・${colorsOf(s)}・${methodOf(s)}`, settings: s },
+    { name: '粗さだけ変更', text: coarsenessOf(coarse), settings: coarse },
+    { name: '色数だけ変更', text: colorsOf(colors), settings: colors },
+    { name: '縮小方法だけ変更', text: methodOf(method), settings: method },
   ];
 }
 
@@ -64,7 +65,8 @@ export function StillPage() {
     }
   }, [input]);
   const later = useDeferredValue(result ? input : null, null);
-  const variants = useMemo(() => (later ? variantsOf(later.settings) : []), [later]);
+  const base = useVariantBase(settings, variantsOf);
+  const variants = useMemo(() => (later ? variantsOf({ ...later.settings, ...variedOf(base) }) : []), [later, base]);
 
   const panes = useMemo((): Pane[] => {
     if (!result || !input.image) return [];
@@ -141,28 +143,17 @@ export function StillPage() {
             {grid && input.settings.coarseness * zoom < 4 && <p className="note">格子線は、表示倍率を上げると出ます。</p>}
             <Compare panes={panes} width={result.dotsWidth} height={result.dotsHeight}
               zoom={input.settings.coarseness * zoom} grid={grid} />
-            <h2>設定を1つだけ変えた見本</h2>
-            <small>青い枠が今の見本です。ほかを押すと、書かれている設定だけが切り替わります。</small>
-            <div className="frames wide variants">
-              {later?.image && (
-                <>
-                  <div className="current">
-                    <Variant image={later.image} eyes={later.eyes} settings={later.settings} />
-                    <strong>今の設定</strong>
-                    <span>
-                      {coarsenessOf(later.settings)}・{colorsOf(later.settings)}・{methodOf(later.settings)}{later.settings.dither && '・ディザ'}
-                    </span>
-                  </div>
-                  {variants.map(({ name, from, to, settings: s }) => (
-                    <button type="button" key={name} onClick={() => setSettings(s)}>
-                      <Variant image={later.image!} eyes={later.eyes} settings={s} />
-                      <strong>{name}を変える</strong>
-                      <span>{from} → {to}</span>
-                    </button>
-                  ))}
-                </>
-              )}
+            <h2>設定を変えた見本</h2>
+            <div className="frames wide">
+              {later?.image && variants.map(({ name, text, settings: s }) => (
+                <button type="button" key={name} aria-pressed={isSame(s, settings)} onClick={() => patch(variedOf(s))}>
+                  <Variant image={later.image!} eyes={later.eyes} settings={s} />
+                  <strong>{name}</strong>
+                  <span>{text}</span>
+                </button>
+              ))}
             </div>
+            <small>押すと、その設定に切り替わります。青い枠が今の設定です。設定欄でここにない設定を選ぶと、それを元に見本を作り直します。</small>
           </>
         )}
       </section>
