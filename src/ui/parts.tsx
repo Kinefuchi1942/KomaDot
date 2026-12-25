@@ -86,6 +86,40 @@ export function Choice<T extends string | number>({ label, value, options, onCha
   );
 }
 
+interface NumberProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+}
+
+/** 整数の入力欄。Enterか、欄を離れたときに確定する。全角の数字も受け付け、範囲外は端の値にする */
+export function NumberInput({ label, value, min, max, onChange }: NumberProps) {
+  const [text, setText] = useState<string>();
+  const commit = () => {
+    setText(undefined);
+    const digits = text?.normalize('NFKC').trim();
+    if (!digits || !/^\d+$/.test(digits)) return;
+    const next = Math.min(max, Math.max(min, Number(digits)));
+    if (next !== value) onChange(next);
+  };
+  return (
+    <label>
+      {label}
+      <input
+        inputMode="numeric"
+        value={text ?? value}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) commit();
+        }}
+      />
+    </label>
+  );
+}
+
 export function Check(props: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="check">

@@ -45,6 +45,21 @@ summary { cursor: pointer; font-weight: 600; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; margin: 12px 0; }
 .toolbar label, form label { display: flex; align-items: center; gap: 6px; }
 form input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.size { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
+.size label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.size input { width: 100%; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.range-picker { margin-bottom: 20px; }
+.range-stage { position: relative; max-width: 100%; overflow: hidden; background: #fff; outline: 1px solid var(--line); }
+.range-stage canvas { width: 100%; height: 100%; image-rendering: auto; }
+.range-frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 1px #fff, 0 0 0 9999px rgba(0, 0, 0, .5); cursor: move; touch-action: none; }
+.range-frame:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+.range-frame i { position: absolute; width: 14px; height: 14px; background: #fff; border: 2px solid var(--accent); touch-action: none; }
+.range-frame .left { left: -2px; }
+.range-frame .right { right: -2px; }
+.range-frame .top { top: -2px; }
+.range-frame .bottom { bottom: -2px; }
+.range-frame .left.top, .range-frame .right.bottom { cursor: nwse-resize; }
+.range-frame .right.top, .range-frame .left.bottom { cursor: nesw-resize; }
 .views, .compare { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-start; }
 figure { margin: 0; max-width: 100%; }
 figcaption { margin-bottom: 5px; }

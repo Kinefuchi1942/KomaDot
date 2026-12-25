@@ -4,7 +4,7 @@ import { reduceFrames } from './convert';
 import { downscale } from './downscale';
 import { createImage, enlarge, flipHorizontal, hasFilledBackground, mainBounds, opaqueBounds, type RgbaImage } from './image';
 import { addToHistogram, applyPalette, extractPalette, type Histogram } from './palette';
-import { convertStill, layoutStill, type StillSettings } from './still';
+import { convertStill, FULL_RANGE, layoutStill, moveRange, resizeRange, type StillSettings } from './still';
 import { convertWalk, layoutWalk, walkFileName, WALK_KEYS, type WalkImages, type WalkSettings } from './walk';
 
 function fill(img: RgbaImage, x: number, y: number, w: number, h: number, rgb: number, a = 255): RgbaImage {
@@ -164,10 +164,11 @@ it('見分けのつかない色は、よく使う色にまとめる', () => {
 describe('立ち絵・スチル', () => {
   const base: StillSettings = {
     kind: 'still', coarseness: 3, colors: 64, method: 'average', dither: false, eyeCoverage: 0.25,
+    width: 816, height: 624, range: FULL_RANGE,
   };
   it.each([[2, 408, 312], [3, 272, 208], [4, 204, 156]])('スチル %i倍は %i×%i ドット', (c, w, h) => {
     for (const [sw, sh] of [[1632, 1248], [1920, 1080], [1000, 2000]]) {
-      const l = layoutStill(createImage(sw, sh), 'still', c);
+      const l = layoutStill(createImage(sw, sh), { ...base, coarseness: c });
       expect([l.dotsWidth, l.dotsHeight]).toEqual([w, h]);
       expect(l.rect.x).toBeGreaterThanOrEqual(-1e-6);
       expect(l.rect.y).toBeGreaterThanOrEqual(-1e-6);
@@ -176,7 +177,7 @@ describe('立ち絵・スチル', () => {
   it('スチルは816×624の不透過で、色数と粗さを守る', () => {
     const src = gradient(900, 700);
     fill(src, 0, 0, 100, 100, 0, 0);
-    const { image } = convertStill(src, base);
+    const image = enlarge(convertStill(src, base).dots, 3);
     expect([image.width, image.height]).toEqual([816, 624]);
     expect(alphas(image)).toEqual(new Set([255]));
     expect(colorsOf(image).size).toBeLessThanOrEqual(64);
@@ -186,19 +187,49 @@ describe('立ち絵・スチル', () => {
     const src = fill(createImage(1000, 2000), 200, 400, 500, 1250, 0x336699);
     fill(src, 200, 390, 500, 10, 0x336699, 90);
     for (const coarseness of [2, 3, 4]) {
-      const { image } = convertStill(src, { ...base, kind: 'portrait', coarseness });
+      const image = enlarge(convertStill(src, { ...base, kind: 'portrait', coarseness }).dots, coarseness);
       expect(image.height).toBeLessThanOrEqual(624);
       expect(image.height).toBeGreaterThan(624 - 2 * coarseness);
       expect(Math.abs(image.width / image.height - 0.4)).toBeLessThan(0.01);
       expect([...alphas(image)].every((a) => a === 0 || a === 255)).toBe(true);
     }
   });
-  it('元絵より大きくしない', () => {
-    const l = layoutStill(solid(300, 200, 0), 'still', 2);
+  it('立ち絵は元絵より大きくしない', () => {
+    const l = layoutStill(solid(300, 200, 0), { ...base, kind: 'portrait', coarseness: 2 });
     expect([l.dotsWidth * 2, l.dotsHeight * 2]).toEqual([300, 200]);
   });
+  it('スチルは指定した出力サイズになり、粗さの端数は切り捨てる。元絵が小さくても同じ', () => {
+    for (const [sw, sh] of [[2000, 1000], [300, 200]]) {
+      const { dots, rect } = convertStill(gradient(sw, sh), { ...base, width: 1000, height: 500 });
+      expect([dots.width, dots.height]).toEqual([333, 166]);
+      expect(rect.width / rect.height).toBeCloseTo(333 / 166);
+      expect(alphas(dots)).toEqual(new Set([255]));
+    }
+  });
+  it('選んだ範囲だけをドット化する', () => {
+    const src = fill(solid(800, 400, 0xff0000), 400, 0, 400, 400, 0x0000ff);
+    const s = { ...base, width: 300, height: 300 };
+    expect(colorsOf(convertStill(src, { ...s, range: { cx: 0.25, cy: 0.5, size: 1 } }).dots)).toEqual(new Set([0xff0000]));
+    expect(colorsOf(convertStill(src, { ...s, range: { cx: 0.8, cy: 0.5, size: 0.5 } }).dots)).toEqual(new Set([0x0000ff]));
+    const { rect } = layoutStill(src, { ...s, range: { cx: 1, cy: 0, size: 0.5 } });
+    expect(rect).toEqual({ x: 600, y: 0, width: 200, height: 200 });
+  });
+  it('範囲の移動と拡大縮小は、縦横比を保ち、元絵の端で止まる', () => {
+    const src = createImage(800, 400);
+    const s = { ...base, width: 600, height: 300 };
+    const rectOf = (range: StillSettings['range']) => layoutStill(src, { ...s, range }).rect;
+    const near = (r: ReturnType<typeof rectOf>, want: number[]) =>
+      [r.x, r.y, r.width, r.height].forEach((v, i) => expect(v).toBeCloseTo(want[i]));
+    const rect = { x: 200, y: 100, width: 400, height: 200 };
+    near(rectOf(moveRange(src, rect, 50, -30)), [250, 70, 400, 200]);
+    near(rectOf(moveRange(src, rect, 999, 999)), [400, 200, 400, 200]);
+    near(rectOf(resizeRange(src, rect, true, true, 400, 150)), [200, 100, 200, 100]);
+    near(rectOf(resizeRange(src, rect, false, false, 400, 200)), [400, 200, 200, 100]);
+    near(rectOf(resizeRange(src, rect, true, true, 9999, 9999)), [200, 100, 600, 300]);
+    near(rectOf(resizeRange(src, rect, false, true, 9999, 0)), [560, 100, 40, 20]);
+  });
   it('全部透明の立ち絵はエラー', () => {
-    expect(() => layoutStill(createImage(9, 9), 'portrait', 3)).toThrow('透明');
+    expect(() => layoutStill(createImage(9, 9), { ...base, kind: 'portrait' })).toThrow('透明');
   });
 });
 

@@ -1,10 +1,13 @@
 import { memo, useDeferredValue, useMemo, useState } from 'react';
 import { hasFilledBackground, type RgbaImage } from '../core/image';
-import { convertStill, SCREEN_HEIGHT, SCREEN_WIDTH, type StillKind, type StillSettings } from '../core/still';
+import {
+  convertStill, FULL_RANGE, MAX_OUTPUT, MIN_OUTPUT, SCREEN_HEIGHT, SCREEN_WIDTH, type StillKind, type StillSettings,
+} from '../core/still';
 import { samplePortrait, sampleStill } from '../samples';
 import { Compare, DotView, type Pane } from './DotView';
 import { messageOf, savePng } from './io';
-import { Check, Choice, ErrorText, EyeControls, ImageSlot, PalettePanel, Warning } from './parts';
+import { Check, Choice, ErrorText, EyeControls, ImageSlot, NumberInput, PalettePanel, Warning } from './parts';
+import { RangePicker } from './RangePicker';
 import { isSame, useVariantBase, variedOf, type VariantItem } from './variants';
 
 const INITIAL: StillSettings = {
@@ -14,6 +17,9 @@ const INITIAL: StillSettings = {
   method: 'dominant',
   dither: false,
   eyeCoverage: 0.25,
+  width: SCREEN_WIDTH,
+  height: SCREEN_HEIGHT,
+  range: FULL_RANGE,
 };
 
 const coarsenessOf = (s: StillSettings) => `${s.coarseness}倍`;
@@ -79,16 +85,19 @@ export function StillPage() {
   }, [result, input, overlay, opacity]);
   const paletteImages = useMemo(() => (result ? [result.dots] : []), [result]);
   const filled = useMemo(() => !!image && hasFilledBackground(image), [image]);
-  const smaller =
-    result &&
-    input.settings.kind === 'still' &&
-    (result.image.width < SCREEN_WIDTH || result.image.height < SCREEN_HEIGHT);
+  const isStill = settings.kind === 'still';
+  const outWidth = result ? result.dotsWidth * input.settings.coarseness : 0;
+  const outHeight = result ? result.dotsHeight * input.settings.coarseness : 0;
+  const shown = result && input.settings.kind === 'still' ? input.settings : undefined;
+  const trimmed = shown && (outWidth !== shown.width || outHeight !== shown.height);
+  const tooFine = shown && result && result.rect.width < result.dotsWidth - 1e-6;
 
   const loadSample = (kind: StillKind) => {
     const sample: { image: RgbaImage; eyes?: RgbaImage } = kind === 'still' ? sampleStill() : samplePortrait();
     setImage(sample.image);
     setEyes(sample.eyes);
     setKind(kind);
+    patch({ range: FULL_RANGE });
     setMessage('');
   };
 
@@ -96,9 +105,23 @@ export function StillPage() {
     <main>
       <aside>
         <ImageSlot label="元の絵" image={image}
-          onLoad={(img) => { setImage(img); setEyes(undefined); setMessage(''); }} onError={setMessage} />
+          onLoad={(img) => { setImage(img); setEyes(undefined); patch({ range: FULL_RANGE }); setMessage(''); }} onError={setMessage} />
         <Choice label="種類" value={settings.kind} onChange={setKind}
-          options={[['portrait', '立ち絵（透過）'], ['still', 'スチル（816×624）']]} />
+          options={[['portrait', '立ち絵（透過）'], ['still', 'スチル（不透過）']]} />
+        {isStill && (
+          <fieldset>
+            <legend>出力サイズ</legend>
+            <div className="size">
+              <NumberInput label="幅" value={settings.width} min={MIN_OUTPUT} max={MAX_OUTPUT} onChange={(width) => patch({ width })} />
+              <NumberInput label="高さ" value={settings.height} min={MIN_OUTPUT} max={MAX_OUTPUT} onChange={(height) => patch({ height })} />
+            </div>
+            <button type="button" disabled={settings.width === SCREEN_WIDTH && settings.height === SCREEN_HEIGHT}
+              onClick={() => patch({ width: SCREEN_WIDTH, height: SCREEN_HEIGHT })}>
+              標準（{SCREEN_WIDTH}×{SCREEN_HEIGHT}）に戻す
+            </button>
+            <small>ゲームで表示する画素数です。{MIN_OUTPUT}〜{MAX_OUTPUT}で指定できます。</small>
+          </fieldset>
+        )}
         <Choice label="粗さ" value={settings.coarseness} onChange={(coarseness) => patch({ coarseness })}
           options={[[2, '2倍'], [3, '3倍'], [4, '4倍']]} />
         <Choice label="色数" value={settings.colors} onChange={(colors) => patch({ colors })}
@@ -127,6 +150,7 @@ export function StillPage() {
           </Warning>
         )}
         {!image && <p className="empty">元の絵を読み込むと、ここに元の絵と見本が並びます。</p>}
+        {image && isStill && <RangePicker image={image} settings={settings} onChange={(range) => patch({ range })} />}
         {result && (
           <>
             <div className="toolbar">
@@ -139,7 +163,16 @@ export function StillPage() {
                 </label>
               )}
             </div>
-            {smaller && <p className="note">元の絵が816×624より小さいため、見本も小さくなっています。</p>}
+            {trimmed && (
+              <p className="note">
+                {shown.width}×{shown.height}は粗さ{shown.coarseness}倍で割り切れないため、端数を切り捨てて{outWidth}×{outHeight}になっています。
+              </p>
+            )}
+            {tooFine && (
+              <p className="note">
+                選んだ範囲の画素数が、見本のドット数より少なくなっています。同じ色のドットが並ぶため、範囲を広げるか、出力サイズを小さくするか、粗さを上げてください。
+              </p>
+            )}
             {grid && input.settings.coarseness * zoom < 4 && <p className="note">格子線は、表示倍率を上げると出ます。</p>}
             <Compare panes={panes} width={result.dotsWidth} height={result.dotsHeight}
               zoom={input.settings.coarseness * zoom} grid={grid} />
@@ -171,7 +204,7 @@ export function StillPage() {
               </div>
               <small>
                 {result.dotsWidth}×{result.dotsHeight}、1ドット＝1画素です。CLIP STUDIO PAINTで同じ大きさのキャンバスを作り、別レイヤーに置いて使います。
-                ゲームでは{input.settings.coarseness}倍に拡大し、{result.image.width}×{result.image.height}で表示する想定です。
+                ゲームでは{input.settings.coarseness}倍に拡大し、{outWidth}×{outHeight}で表示する想定です。
               </small>
             </div>
             <PalettePanel images={paletteImages} fileName="見本パレット.aco" onError={setMessage} />
