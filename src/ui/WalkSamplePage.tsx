@@ -33,16 +33,20 @@ const COLORS = [8, 12, 16, 24, 32];
 /** GIFは描画ソフトの横に置いて見るため、拡大しておく */
 const GIF_SIZE = 384;
 
-function describe(s: WalkSettings): string {
-  return `${s.coarseness === 1 ? '48×48' : '24×24'}・${s.colors}色${s.method === 'average' ? '・平均色' : ''}`;
-}
+const colorsOf = (s: WalkSettings) => `${s.colors}色`;
+const methodOf = (s: WalkSettings) => (s.method === 'average' ? '平均色' : '最も多い色');
+const coarsenessOf = (s: WalkSettings) => (s.coarseness === 1 ? '48×48' : '24×24');
 
 /** 今の設定から1つずつ変えた見本 */
-function variantsOf(s: WalkSettings): WalkSettings[] {
+function variantsOf(s: WalkSettings) {
+  const variant = (name: string, show: (s: WalkSettings) => string, patch: Partial<WalkSettings>) => {
+    const settings = { ...s, ...patch };
+    return { name, from: show(s), to: show(settings), settings };
+  };
   return [
-    { ...s, colors: s.colors > 8 ? 8 : 16 },
-    { ...s, method: s.method === 'dominant' ? 'average' : 'dominant' },
-    { ...s, coarseness: s.coarseness === 1 ? 2 : 1 },
+    variant('色数', colorsOf, { colors: s.colors > 8 ? 8 : 16 }),
+    variant('縮小方法', methodOf, { method: s.method === 'dominant' ? 'average' : 'dominant' }),
+    variant('粗さ', coarsenessOf, { coarseness: s.coarseness === 1 ? 2 : 1 }),
   ];
 }
 
@@ -227,16 +231,26 @@ export function WalkSamplePage({ sample, current, useEyes, onUseEyes, onImage, o
                 </button>
               ))}
             </div>
-            <h2>設定を変えた見本</h2>
-            <div className="frames">
-              {later && variants.map((s) => (
-                <button type="button" key={describe(s)} onClick={() => onSettings(s)}>
-                  <Variant input={later.input} settings={s} row={row} column={column} />
-                  {describe(s)}
-                </button>
-              ))}
+            <h2>設定を1つだけ変えた見本</h2>
+            <small>青い枠が今の見本です。ほかを押すと、書かれている設定だけが切り替わります。</small>
+            <div className="frames variants">
+              {later && (
+                <>
+                  <div className="current">
+                    <Variant input={later.input} settings={later.input.settings} row={row} column={column} />
+                    <strong>今の設定</strong>
+                    <span>{coarsenessOf(later.input.settings)}・{colorsOf(later.input.settings)}・{methodOf(later.input.settings)}</span>
+                  </div>
+                  {variants.map(({ name, from, to, settings: s }) => (
+                    <button type="button" key={name} onClick={() => onSettings(s)}>
+                      <Variant input={later.input} settings={s} row={row} column={column} />
+                      <strong>{name}を変える</strong>
+                      <span>{from} → {to}</span>
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
-            <small>押すと、その設定に切り替わります。</small>
           </>
         )}
       </section>

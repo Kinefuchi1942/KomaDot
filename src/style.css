@@ -59,6 +59,9 @@ canvas { display: block; image-rendering: pixelated; }
 .frames button { min-width: 112px; min-height: 130px; }
 .frames em { font-style: normal; align-self: center; }
 .frames button[aria-pressed='true'], .cells button[aria-pressed='true'] { background: #fff; color: inherit; outline: 3px solid var(--accent); outline-offset: 0; }
+.variants { margin-top: 8px; }
+.variants .current { display: grid; justify-items: center; align-content: end; gap: 4px; min-width: 112px; min-height: 130px; padding: 7px; font-size: 12px; border-radius: 5px; outline: 3px solid var(--accent); margin-right: 8px; }
+.variants .current strong { color: var(--accent); }
 .frames.wide canvas { max-width: 220px; height: auto !important; image-rendering: auto; }
 .cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 4px; }
 .cells button { padding: 4px 0; min-height: 80px; border-color: #98a0ad; }
