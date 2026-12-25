@@ -52,3 +52,9 @@ canvas { display: block; image-rendering: pixelated; }
 .overlay input { display: block; width: 100%; margin: 0 0 6px; }
 .overlay .checker { display: grid; }
 .overlay .checker > div { grid-area: 1 / 1; }
+.lines { width: 240px; }
+.lines button { margin-top: 10px; }
+.results .check { margin-top: 8px; }
+.legend { margin: 0; padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.legend i { width: 14px; height: 14px; border-radius: 3px; }
