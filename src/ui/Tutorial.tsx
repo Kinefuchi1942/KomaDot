@@ -5,7 +5,7 @@ export type Material = 'walk' | 'still';
 interface TutorialStep {
   title: string;
   text: string;
-  /** 歩行キャラで、この説明のときに開く画面 */
+  /** この説明のときに開く画面 */
   page: 'sample' | 'check';
   /** 枠で示す場所。画面側の data-tour と対応する */
   target?: string;
@@ -72,7 +72,25 @@ export const TUTORIALS: Record<Material, readonly TutorialStep[]> = {
       page: 'sample',
       target: 'still-save',
       title: '下敷きとパレットを保存する',
-      text: '見本ができると、ここに保存ボタンが出ます。CLIP STUDIO PAINTで下敷きと同じ大きさのキャンバスを作り、下敷きを別レイヤーに置いて、自分のドットを描きます。',
+      text: '見本ができると、ここに保存ボタンが出ます。「下敷きを保存」と「パレットを保存」を押してください。',
+    },
+    {
+      page: 'sample',
+      target: 'draw',
+      title: 'CLIP STUDIO PAINTで描く',
+      text: '下敷きと同じ大きさのキャンバスを作り、下敷きを別レイヤーに置いて、自分のドットを描きます。描けたら下敷きを隠し、大きさを変えずにPNGで書き出します。立ち絵は、背景を透明にしておいてください。',
+    },
+    {
+      page: 'check',
+      target: 'still-check-load',
+      title: '自分のドットを読み込む',
+      text: '書き出したPNGを、ここに入れます。描き途中でも使えます。真ん中にゲーム画面が出て、メッセージ枠に隠れる部分や、立つ位置を確かめられます。見本と比べることもできます。',
+    },
+    {
+      page: 'check',
+      target: 'still-check-result',
+      title: '確かめて、絵を保存する',
+      text: '読み込むと、ここに規格チェックが出ます。気になる所があれば、描き直して読み込み直します。よければ「ツクール用の絵を保存」を押し、ツクールの img/pictures に置いて完成です。',
     },
   ],
 };

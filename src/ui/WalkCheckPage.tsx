@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { toHex } from '../core/aco';
 import { checkCells } from '../core/check';
 import type { FlipRange, FlipRanges } from '../core/flip';
 import type { RgbaImage } from '../core/image';
@@ -11,7 +10,7 @@ import { walkFileName } from '../core/walk';
 import { Compare, zoomFor, type Pane } from './DotView';
 import { FlipRangePicker } from './FlipRangePicker';
 import { messageOf, readPng, savePng } from './io';
-import { Check, Choice, ErrorText } from './parts';
+import { Check, Choice, ErrorText, Findings } from './parts';
 import { sourceLayer, SPEEDS, type WalkSampleState } from './walk';
 import { Walker } from './Walker';
 import { Thumb } from './WalkSamplePage';
@@ -260,22 +259,7 @@ export function WalkCheckPage({ sample, flipRanges, onFlipRange }: Props) {
           <>
             <div>
               <h2>規格チェック</h2>
-              <ul className="findings">
-                <li className="ok">寸法：1コマ{own.dotSize}×{own.dotSize}</li>
-                {!findings.some((f) => f.level === 'error') && <li className="ok">半透明のドット：なし</li>}
-                {findings.map((f) => (
-                  <li key={f.text} className={f.level}>
-                    <b>{f.level === 'error' ? '誤り' : '確認'}</b> {f.text}
-                    {f.colors && (
-                      <span className="chips">
-                        {f.colors.slice(0, 12).map((c) => <i key={c} style={{ background: toHex(c) }} title={toHex(c)} />)}
-                        {f.colors.length > 12 && `ほか${f.colors.length - 12}色`}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <small>「確認」は、わざとそう描いたのなら直さなくて構いません。</small>
+              <Findings size={`1コマ${own.dotSize}×${own.dotSize}`} findings={findings} />
             </div>
             <form
               className="stack"

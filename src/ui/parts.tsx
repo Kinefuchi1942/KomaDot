@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { encodeAco, toHex } from '../core/aco';
+import type { Finding } from '../core/check';
 import type { RgbaImage } from '../core/image';
 import { addToHistogram, type Histogram } from '../core/palette';
 import { messageOf, readPng, saveBlob, toCanvas } from './io';
@@ -8,13 +9,15 @@ interface SlotProps {
   label: string;
   image?: RgbaImage;
   small?: boolean;
+  /** 本人が描いたドット。色の補正をせずに読む */
+  exact?: boolean;
   onLoad: (image: RgbaImage) => void;
   onClear?: () => void;
   onError: (message: string) => void;
 }
 
 /** クリックかドロップでPNGを1枚受け取る枠 */
-export function ImageSlot({ label, image, small, onLoad, onClear, onError }: SlotProps) {
+export function ImageSlot({ label, image, small, exact, onLoad, onClear, onError }: SlotProps) {
   const [over, setOver] = useState(false);
   const latest = useRef(0);
   const url = useMemo(() => (image ? toCanvas(image).toDataURL() : undefined), [image]);
@@ -22,7 +25,7 @@ export function ImageSlot({ label, image, small, onLoad, onClear, onError }: Slo
     if (!file) return;
     const turn = ++latest.current;
     try {
-      const loaded = await readPng(file);
+      const loaded = await readPng(file, exact);
       if (turn === latest.current) onLoad(loaded);
     } catch (e) {
       onError(messageOf(e));
@@ -203,6 +206,30 @@ export function PalettePanel({ images, fileName, onError }: PaletteProps) {
         <button type="button" onClick={() => void copy()}>{copied ? 'コピーしました' : '色コードをコピー'}</button>
       </div>
     </div>
+  );
+}
+
+/** 規格チェックの結果 */
+export function Findings({ size, findings }: { size: string; findings: readonly Finding[] }) {
+  return (
+    <>
+      <ul className="findings">
+        <li className="ok">寸法：{size}</li>
+        {!findings.some((f) => f.level === 'error') && <li className="ok">半透明のドット：なし</li>}
+        {findings.map((f) => (
+          <li key={f.text} className={f.level}>
+            <b>{f.level === 'error' ? '誤り' : '確認'}</b> {f.text}
+            {f.colors && (
+              <span className="chips">
+                {f.colors.slice(0, 12).map((c) => <i key={c} style={{ background: toHex(c) }} title={toHex(c)} />)}
+                {f.colors.length > 12 && `ほか${f.colors.length - 12}色`}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <small>「確認」は、わざとそう描いたのなら直さなくて構いません。</small>
+    </>
   );
 }
 

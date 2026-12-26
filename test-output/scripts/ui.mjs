@@ -120,24 +120,48 @@ await guard('B5 24×24', async () => {
   log('B5 24×24のシートは2倍で出る', out.width === 144 && bad === 0);
 });
 await guard('C1 立ち絵の下敷き', async () => {
-  await b.click('立ち絵・スチル'); await b.pick('元の絵', `${I}portrait.png`); await sleep(500); await b.shot(`${name}-C1.png`);
+  await b.click('立ち絵・スチル'); await b.click('1　見本を見る'); await b.pick('元の絵', `${I}portrait.png`); await sleep(500); await b.shot(`${name}-C1.png`);
   const f = await save('下敷きを保存'), d = decode(f), src = decode(`${I}portrait.png`);
   // 余白を除いた絵を高さ624に縮め、粗さ3で割った寸法になる
   let left = src.width, right = -1, top = src.height, bottom = -1;
   for (let y = 0; y < src.height; y++) for (let x = 0; x < src.width; x++) if (src.data[(y * src.width + x) * 4 + 3] >= 128) { left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); }
   const width = Math.ceil(((right - left + 1) * 624) / (bottom - top + 1) / 3 - 1e-6);
   log('C1 立ち絵の下敷きは拡大前の寸法', d.height === 208 && d.width === width, f.split('/').at(-1));
-  await b.click('歩行キャラ'); log('C2 切り替えても読み込んだドットが残る', (await count('.cells button.drawn')) === 12);
+  await b.click('歩行キャラ'); await b.click('2　自分のドットを確かめる'); log('C2 切り替えても読み込んだドットが残る', (await count('.cells button.drawn')) === 12);
+});
+await guard('C4 立ち絵の確認画面', async () => {
+  await b.click('立ち絵・スチル'); await b.click('1　見本を見る');
+  const dots = pixels(decode(await save('下敷きを保存')));
+  await b.click('2　自分のドットを確かめる'); const f = `${tmp}/portrait.png`; fs.writeFileSync(f, encode(dots)); await b.pick('自分のドット', f);
+  const screen = () => b.run(`const c=vis('canvas').find(c=>c.getAttribute('aria-label')==='ゲーム画面');return {width:c.width,height:c.height,data:[...c.getContext('2d').getImageData(0,0,c.width,c.height).data]}`);
+  await b.shot(`${name}-C4.png`); await b.click('なし', 'メッセージ枠'); const s = await screen(), left = Math.floor((816 - dots.width * 3) / 2); let bad = 0;
+  for (let y = 0; y < 624; y++) for (let x = 0; x < 816; x++) { const u = Math.floor((x - left) / 3), v = Math.floor(y / 3), i = (v * dots.width + u) * 4, on = u >= 0 && u < dots.width && dots.data[i + 3] === 255; for (let k = 0; k < 3; k++) if (s.data[(y * 816 + x) * 4 + k] !== (on ? dots.data[i + k] : [0x6f, 0x9a, 0x5b][k])) bad++; }
+  log('C4 ゲーム画面に3倍で、画素がそのまま出る', s.width === 816 && s.height === 624 && bad === 0, `違う値 ${bad}個`);
+  await b.click('下', 'メッセージ枠'); await b.click('右', '左右の位置'); log('C4b 右に置いた座標', (await texts('.note')).some((t) => t.includes(`X ${816 - dots.width * 3}、Y 0`)));
+  const out = decode(await save('ツクール用の絵を保存')); bad = 0;
+  for (let y = 0; y < out.height; y++) for (let x = 0; x < out.width; x++) for (let k = 0; k < 4; k++) if (out.data[(y * out.width + x) * 4 + k] !== dots.data[(Math.floor(y / 3) * dots.width + Math.floor(x / 3)) * 4 + k]) bad++;
+  log('C4c 保存した絵は、3倍に拡大しただけ', out.width === dots.width * 3 && out.height === dots.height * 3 && bad === 0);
+  await b.click('見本と並べる'); await b.shot(`${name}-C4-compare.png`); const side = (await has('見本')) && (await has('自分のドット')); await b.click('見本に重ねる'); log('C4d 見本と比べられる', side && (await has('見本に自分のドットを重ねたもの')));
+  await b.click('4倍', '粗さ'); log('C4e 粗さが違うと比べず、理由を出す', !(await has('見本に自分のドットを重ねたもの')) && (await texts('.note')).some((t) => t.includes('比べられません')));
+  await b.click('ゲーム画面'); const big = `${tmp}/portrait3.png`; fs.writeFileSync(big, encode(pixels(out))); await b.pick('自分のドット', big); const found = await texts('.findings li');
+  log('C4f 拡大済みの絵を知らせる', found.some((t) => t.includes('すでに3倍')) && found.some((t) => t.includes('はみ出す')), found);
+  await b.click('ツクール用の絵を保存'); await b.click('1　見本を見る'); await b.click('歩行キャラ');
+});
+await guard('C5 スチルの確認画面', async () => {
+  await b.click('立ち絵・スチル'); await b.click('1　見本を見る'); await b.click('テスト用のスチル'); await sleep(1500); const f = `${tmp}/still.png`; fs.copyFileSync(await save('下敷きを保存'), f);
+  await b.click('2　自分のドットを確かめる'); await b.click('外す'); await b.pick('自分のドット', f); await b.shot(`${name}-C5.png`);
+  const found = await texts('.findings li'); log('C5 スチルは816×624で、指摘なし', found.length === 2 && found[0].includes('816×624') && (await texts('.note')).some((t) => t.includes('X 0、Y 0')), found);
+  await b.click('1　見本を見る'); await b.click('歩行キャラ');
 });
 await guard('C3 大きな絵', async () => {
-  await b.click('立ち絵・スチル'); await b.pick('元の絵', `${I}large.png`); await sleep(6000);
+  await b.click('立ち絵・スチル'); await b.click('1　見本を見る'); await b.pick('元の絵', `${I}large.png`); await sleep(6000);
   await b.run(`window.gaps=[];let p=performance.now();const f=()=>{const n=performance.now();gaps.push(n-p);p=n;requestAnimationFrame(f)};requestAnimationFrame(f)`);
   await b.click('16', '色数'); await sleep(6000); const worst = Math.round(await b.run('return Math.max(...gaps)'));
   log('C3 大きな絵（4000×6000）の設定変更で、続けて止まるのは1.5秒未満', worst < 1500, `最長${worst}ms`); await b.click('歩行キャラ');
 });
 await guard('D1 幅', async () => {
   await b.click('1　見本を見る'); const over = [];
-  for (const w of [1280, 900, 600]) { await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }); await b.settle(); for (const t of ['1　見本を見る', '2　自分のドットを確かめる']) { await b.click(t); if (await b.run('return document.documentElement.scrollWidth>innerWidth')) over.push(`${w} ${t}`); await b.run('scrollTo(0,0)'); } }
+  for (const w of [1280, 900, 600]) { await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false }); await b.settle(); for (const m of ['歩行キャラ', '立ち絵・スチル']) for (const t of ['1　見本を見る', '2　自分のドットを確かめる']) { await b.click(m); await b.click(t); if (await b.run('return document.documentElement.scrollWidth>innerWidth')) over.push(`${w} ${m} ${t}`); await b.run('scrollTo(0,0)'); } }
   await b.send('Emulation.clearDeviceMetricsOverride'); log('D1 横にはみ出さない', over.length === 0, over);
 });
 const outside = b.requests.filter((u) => !/^(https?|wss?):\/\/localhost:5173\/|^(data|blob):/.test(u));

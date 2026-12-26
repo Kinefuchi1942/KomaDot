@@ -1,5 +1,6 @@
 import { hasFilledBackground, opaqueBounds, type RgbaImage } from './image';
 import { cellLabel, type OwnCell } from './sheet';
+import { enlargedBy, SCREEN_HEIGHT, SCREEN_WIDTH, type StillKind } from './still';
 
 /** error = 規格に合わない、confirm = 意図した表現かもしれない */
 export interface Finding {
@@ -73,5 +74,38 @@ export function checkCells(cells: readonly (readonly OwnCell[])[]): Finding[] {
 
   const empty = cells.flat().filter((c) => c.state === 'empty').length;
   if (empty > 0) findings.push({ level: 'confirm', text: `まだ描いていないコマが${empty}個ある（保存すると透明になる）` });
+  return findings;
+}
+
+/** 本人が描いた立ち絵・スチルを調べる。sample は、比べられる見本のドット数。 */
+export function checkStill(
+  image: RgbaImage, kind: StillKind, coarseness: number, sample?: { width: number; height: number },
+): Finding[] {
+  const findings: Finding[] = [];
+  const confirm = (text: string) => findings.push({ level: 'confirm', text });
+
+  const translucent = countTranslucent(image);
+  if (translucent > 0) findings.push({ level: 'error', text: `半透明のドットが${translucent}個ある` });
+
+  const already = coarseness > 1 ? enlargedBy(image) : 1;
+  if (already > 1) confirm(`すでに${already}倍に拡大してあるかもしれない。そうなら、粗さで「1倍」を選ぶ`);
+
+  if (sample && (sample.width !== image.width || sample.height !== image.height)) {
+    confirm(`見本（${sample.width}×${sample.height}）と大きさが違う`);
+  }
+  const width = image.width * coarseness;
+  const height = image.height * coarseness;
+  if (width > SCREEN_WIDTH || height > SCREEN_HEIGHT) {
+    confirm(`標準の画面（${SCREEN_WIDTH}×${SCREEN_HEIGHT}）からはみ出す`);
+  } else if (kind === 'still' && (width < SCREEN_WIDTH || height < SCREEN_HEIGHT)) {
+    confirm(`標準の画面（${SCREEN_WIDTH}×${SCREEN_HEIGHT}）より小さく、周りが空く`);
+  }
+
+  if (kind === 'portrait' && hasFilledBackground(image)) confirm('背景が塗られているかもしれない');
+  if (kind === 'still') {
+    let clear = 0;
+    for (let i = 3; i < image.data.length; i += 4) if (image.data[i] === 0) clear++;
+    if (clear > 0) confirm(`透明のドットが${clear}個ある（ゲームでは後ろが透けて見える）`);
+  }
   return findings;
 }

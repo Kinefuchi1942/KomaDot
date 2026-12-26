@@ -102,6 +102,8 @@ canvas { display: block; image-rendering: pixelated; }
 .alert { color: #7c1812; margin-bottom: 6px; }
 .stage { padding: 12px; border-radius: 6px; overflow: auto; margin-bottom: 4px; min-height: 90px; }
 .stage span { background: #fffd; padding: 3px 7px; border-radius: 3px; }
+.game-screen { max-width: 100%; width: fit-content; overflow: auto; outline: 1px solid var(--line); }
+.game-screen.fit canvas { max-width: 100%; height: auto; image-rendering: auto; }
 .walkers { display: flex; gap: 6px; margin-bottom: 10px; }
 .palette { max-height: 330px; overflow: auto; font-size: 12px; }
 .palette li { display: grid; grid-template-columns: 20px 1fr auto; gap: 9px; align-items: center; padding: 1px 0; }

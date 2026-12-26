@@ -8,19 +8,19 @@ import { Compare, DotView, type Pane } from './DotView';
 import { messageOf, savePng } from './io';
 import { Check, Choice, ErrorText, EyeControls, ImageSlot, NumberInput, PalettePanel, Warning } from './parts';
 import { RangePicker } from './RangePicker';
+import type { StillSampleState } from './StillWorkspace';
 import { isSame, useVariantBase, variedOf, type VariantItem } from './variants';
 
-const INITIAL: StillSettings = {
-  kind: 'portrait',
-  coarseness: 3,
-  colors: 32,
-  method: 'dominant',
-  dither: false,
-  eyeCoverage: 0.25,
-  width: SCREEN_WIDTH,
-  height: SCREEN_HEIGHT,
-  range: FULL_RANGE,
-};
+interface Props {
+  sample: StillSampleState;
+  /** 画面に出す設定と絵。sample は変換が追いつくまで少し古い */
+  current: { image?: RgbaImage; eyes?: RgbaImage; settings: StillSettings };
+  useEyes: boolean;
+  onUseEyes: (use: boolean) => void;
+  onImage: (image: RgbaImage) => void;
+  onEyes: (image?: RgbaImage) => void;
+  onSettings: (patch: Partial<StillSettings>) => void;
+}
 
 const coarsenessOf = (s: StillSettings) => `${s.coarseness}倍`;
 const colorsOf = (s: StillSettings) => `${s.colors}色`;
@@ -46,30 +46,16 @@ const Variant = memo(function Variant({ image, eyes, settings }: { image: RgbaIm
   return <DotView label="" width={width} height={height} zoom={settings.coarseness} layers={layers} />;
 });
 
-export function StillPage() {
-  const [image, setImage] = useState<RgbaImage>();
-  const [eyes, setEyes] = useState<RgbaImage>();
-  const [settings, setSettings] = useState(INITIAL);
-  const [useEyes, setUseEyes] = useState(true);
+export function StillPage({ sample, current, useEyes, onUseEyes, onImage, onEyes, onSettings: patch }: Props) {
+  const { input, result, error } = sample;
+  const { image, eyes, settings } = current;
   const [zoom, setZoom] = useState(1);
   const [overlay, setOverlay] = useState(false);
   const [opacity, setOpacity] = useState(50);
   const [grid, setGrid] = useState(false);
   const [message, setMessage] = useState('');
-  const patch = (p: Partial<StillSettings>) => setSettings((s) => ({ ...s, ...p }));
   const setKind = (kind: StillKind) => patch({ kind, colors: kind === 'still' ? 64 : 32 });
 
-  const input = useDeferredValue(
-    useMemo(() => ({ image, eyes: useEyes ? eyes : undefined, settings }), [image, eyes, useEyes, settings]),
-  );
-  const { result, error } = useMemo(() => {
-    if (!input.image) return {};
-    try {
-      return { result: convertStill(input.image, input.settings, input.eyes) };
-    } catch (e) {
-      return { error: messageOf(e) };
-    }
-  }, [input]);
   const later = useDeferredValue(result ? input : null, null);
   const base = useVariantBase(settings, variantsOf);
   const variants = useMemo(() => (later ? variantsOf({ ...later.settings, ...variedOf(base) }) : []), [later, base]);
@@ -93,9 +79,9 @@ export function StillPage() {
   const tooFine = shown && result && result.rect.width < result.dotsWidth - 1e-6;
 
   const loadSample = (kind: StillKind) => {
-    const sample: { image: RgbaImage; eyes?: RgbaImage } = kind === 'still' ? sampleStill() : samplePortrait();
-    setImage(sample.image);
-    setEyes(sample.eyes);
+    const test: { image: RgbaImage; eyes?: RgbaImage } = kind === 'still' ? sampleStill() : samplePortrait();
+    onImage(test.image);
+    onEyes(test.eyes);
     setKind(kind);
     patch({ range: FULL_RANGE });
     setMessage('');
@@ -105,7 +91,7 @@ export function StillPage() {
     <main>
       <aside data-tour="still-source">
         <ImageSlot label="元の絵" image={image}
-          onLoad={(img) => { setImage(img); setEyes(undefined); patch({ range: FULL_RANGE }); setMessage(''); }} onError={setMessage} />
+          onLoad={(img) => { onImage(img); onEyes(undefined); patch({ range: FULL_RANGE }); setMessage(''); }} onError={setMessage} />
         <Choice label="種類" value={settings.kind} onChange={setKind}
           options={[['portrait', '立ち絵（透過）'], ['still', 'スチル（不透過）']]} />
         {isStill && (
@@ -131,10 +117,10 @@ export function StillPage() {
           <Choice label="縮小方法" value={settings.method} onChange={(method) => patch({ method })}
             options={[['dominant', '最も多い色'], ['average', '平均色']]} />
           <Check label="ディザをかける" checked={settings.dither} onChange={(dither) => patch({ dither })} />
-          <EyeControls use={useEyes} coverage={settings.eyeCoverage} onUse={setUseEyes}
+          <EyeControls use={useEyes} coverage={settings.eyeCoverage} onUse={onUseEyes}
             onCoverage={(eyeCoverage) => patch({ eyeCoverage })} />
           <ImageSlot label="目だけのレイヤー（元の絵と同じ大きさ）" small image={eyes}
-            onLoad={(img) => { setEyes(img); setMessage(''); }} onClear={() => setEyes(undefined)} onError={setMessage} />
+            onLoad={(img) => { onEyes(img); setMessage(''); }} onClear={() => onEyes(undefined)} onError={setMessage} />
         </details>
         <div className="choices">
           <button type="button" onClick={() => loadSample('portrait')}>テスト用の立ち絵</button>

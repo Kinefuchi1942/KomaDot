@@ -1,5 +1,5 @@
 import { reduceFrames, type ReduceSettings } from './convert';
-import { flattenOnWhite, opaqueBounds, type Rect, type RgbaImage } from './image';
+import { blit, createImage, enlarge, flattenOnWhite, opaqueBounds, type Rect, type RgbaImage } from './image';
 
 /** MZ の標準画面サイズ。スチルの出力サイズの初期値 */
 export const SCREEN_WIDTH = 816;
@@ -144,4 +144,60 @@ export function convertStill(src: RgbaImage, settings: StillSettings, eyes?: Rgb
     settings,
   );
   return { ...layout, dots: frames[0], palette };
+}
+
+/** MZ の標準のメッセージ枠（4行）。画面の端から4画素離れている */
+export const MESSAGE_BOX = { x: 4, width: 808, height: 176 } as const;
+export type MessagePosition = 'top' | 'middle' | 'bottom';
+const MESSAGE_Y: Record<MessagePosition, number> = { top: 4, middle: 224, bottom: 444 };
+export const messageY = (position: MessagePosition) => MESSAGE_Y[position];
+
+export interface PortraitPlace {
+  horizontal: 'left' | 'center' | 'right';
+  /** bottom = 画面の下端、above = 下のメッセージ枠のすぐ上 */
+  vertical: 'bottom' | 'above';
+}
+
+/** ゲーム画面での左上の座標。スチルは中央に置く。はみ出すときは負にもなる。 */
+export function placeOnScreen(width: number, height: number, kind: StillKind, place: PortraitPlace): { x: number; y: number } {
+  const room = SCREEN_WIDTH - width;
+  const center = Math.floor(room / 2);
+  if (kind === 'still') return { x: center, y: Math.floor((SCREEN_HEIGHT - height) / 2) };
+  return {
+    x: { left: 0, center, right: room }[place.horizontal],
+    y: (place.vertical === 'above' ? MESSAGE_Y.bottom : SCREEN_HEIGHT) - height,
+  };
+}
+
+/** 本人のドットを、補間なしでゲーム用の大きさにする。色は変えない。 */
+export function exportStill(dots: RgbaImage, coarseness: number): RgbaImage {
+  const width = dots.width * coarseness;
+  const height = dots.height * coarseness;
+  if (width > MAX_OUTPUT || height > MAX_OUTPUT) {
+    throw new Error(`${width}×${height}は大きすぎて保存できません（1辺${MAX_OUTPUT}まで）。粗さを確かめてください。`);
+  }
+  return enlarge(dots, coarseness);
+}
+
+/** すでに拡大してある絵なら、その倍率（2〜4）。そうでなければ1。 */
+export function enlargedBy({ width, height, data }: RgbaImage): number {
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, width * height);
+  const colorAt = (p: number) => (data[p * 4 + 3] === 0 ? 0 : pixels[p]);
+  const isUniform = (n: number) => {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (colorAt(y * width + x) !== colorAt((y - (y % n)) * width + x - (x % n))) return false;
+      }
+    }
+    return true;
+  };
+  return [4, 3, 2].find((n) => width % n === 0 && height % n === 0 && isUniform(n)) ?? 1;
+}
+
+/** 大きさの違う絵を比べるため、下端と左右の中央をそろえて透明な余白を足す。 */
+export function padTo(img: RgbaImage, width: number, height: number): RgbaImage {
+  if (img.width === width && img.height === height) return img;
+  const out = createImage(width, height);
+  blit(out, img, Math.floor((width - img.width) / 2), height - img.height);
+  return out;
 }
