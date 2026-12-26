@@ -167,7 +167,7 @@
 | --- | --- | --- |
 | 言語・画面 | TypeScript + React | 実装済み |
 | 画像処理 | Canvas API | 操作が重くなればWeb Workerに移す |
-| 配布 | GitHub Pagesなどの静的ホスティング | 未決定 |
+| 配布 | GitHub Pages | `.github/workflows/pages.yml`を手動で実行したときだけ公開する |
 
 ### コードの分担
 
